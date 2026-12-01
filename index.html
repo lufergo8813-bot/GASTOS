@@ -97,6 +97,10 @@ nav button{font-size:11px;padding:7px 2px}
 .bd{display:inline-block;padding:4px 10px;border-radius:20px;font-size:12.5px;font-weight:800;margin-top:10px}
 .bd.ok{background:color-mix(in srgb,#10b981 18%,transparent);color:#10b981}
 .bd.no{background:color-mix(in srgb,#e11d48 15%,transparent);color:var(--bad)}
+.lsubs{margin-top:12px}
+.lsub{border-top:1px solid var(--bd);padding:12px 0 4px}
+.lsub .kp{margin-top:8px}
+.lsub .kp b{font-size:13.5px}
 </style>
 </head>
 <body>
@@ -666,14 +670,68 @@ function lpSet(d){lpd=d;lpf="";render()}
 function lpTotals(L){var pr=0,pd=0,ow=0;L.forEach(function(l){var c=lcalc(l);pr+=l.amt;pd+=c.pd;ow+=c.sal});return{pr:pr,pd:pd,owed:ow}}
 function lcond(l){var a=[];if(+l.ir>0)a.push(String(l.ir).replace(".",",")+" % "+(l.irt==="a"?"anual (E.A.)":"mensual"));if(+l.fee>0)a.push("administración "+(l.ft==="p"?String(l.fee).replace(".",",")+" % mensual":M$(l.fee)+" por mes"));
 a.push(l.pm==="i"&&l.plan?l.plan.n+" cuotas "+(l.plan.u==="d"?"cada "+l.plan.nd+" días":UNIT[l.plan.u]):l.pm==="c"?lsched(l).length+" cuotas pactadas":"pago libre"+(l.due?" hasta el "+fdt(l.due):""));return a.join(" · ")}
-function lcard(l){var c=lcalc(l),deb=l.dir==="d",pct=l.amt?Math.min(100,Math.round(c.pc*100/l.amt)):0,dl=l.due?dbt(l.due,today()):0,nx=lpNext(l),sc=lsched(l);
-var h='<div class="card ic" style="margin-top:12px"><div class="sr"><span class="av" style="--c:'+(deb?"#f59e0b":"#0ea5e9")+'">'+(deb?"💸":"🤝")+'</span><span class="grow"><b>'+e(l.person)+'</b><small>'+(deb?"Recibido el ":"Prestado el ")+fdt(l.date)+(l.acct?" · "+(deb?"a ":"desde ")+e(acct(l.acct)):"")+'</small></span><button class="ib" onclick="edLoan(\''+l.id+'\')" aria-label="Editar">✎</button></div><small>'+lcond(l)+"</small>";
+function lcard(l,sub){var c=lcalc(l),deb=l.dir==="d",pct=l.amt?Math.min(100,Math.round(c.pc*100/l.amt)):0,dl=l.due?dbt(l.due,today()):0,nx=lpNext(l),sc=lsched(l);
+var h=(sub?'<div class="lsub">':'<div class="card ic" style="margin-top:12px">')+'<div class="sr"><span class="av'+(sub?' sm':'')+'" style="--c:'+(deb?"#f59e0b":"#0ea5e9")+'">'+(sub?"#"+sub:deb?"💸":"🤝")+'</span><span class="grow"><b>'+(sub?(deb?"Deuda ":"Préstamo ")+sub+" · "+M$(l.amt):e(l.person))+'</b><small>'+(deb?"Recibido el ":"Prestado el ")+fdt(l.date)+(l.acct?" · "+(deb?"a ":"desde ")+e(acct(l.acct)):"")+'</small></span><button class="ib" onclick="edLoan(\''+l.id+'\')" aria-label="Editar">✎</button></div><small>'+lcond(l)+"</small>";
 h+='<div class="kp"><div><b>'+M$(Math.max(0,c.cap))+'</b><small>capital</small></div><div><b>'+M$(c.int+c.fee)+'</b><small>interés y admin.</small></div><div><b>'+M$(c.sal)+'</b><small>total hoy</small></div></div><div class="bar" style="--c:'+(c.late?"#e11d48":"#10b981")+'"><i style="width:'+pct+'%"></i></div><small>Capital inicial '+M$(l.amt)+" · has pagado en total "+M$(c.pd)+"</small><br>";
 h+=c.done?'<span class="bd ok">✅ Pagado</span>':c.late?'<span class="bd no">⚠️ '+(l.due&&l.due<today()?"Vencido hace "+dl+(dl===1?" día":" días"):"Tiene pagos pactados vencidos")+"</span>":'<span class="bd ok">'+(nx?"Próxima cuota: "+fdt(nx.d)+" · "+M$(nx.a):l.due?(dl===0?"Vence hoy":"Faltan "+(-dl)+(dl===-1?" día":" días")+" para la fecha límite"):"Pendiente, sin fecha pactada")+"</span>";
 if(l.note)h+="<br><small>📝 "+e(l.note)+"</small>";
 if(sc.length){var cum=0;h+="<details style='margin-top:8px'><summary><small>Ver plan de cuotas ("+sc.length+")</small></summary>"+sc.slice(0,36).map(function(x){cum+=x.a;var ok=cum-c.pd<=0.5,lt=!ok&&x.d<today();return"<div class='row2' style='padding:6px 0'><span class='grow'><small>"+fdt(x.d)+"</small></span><b>"+M$(x.a)+"</b><small class='"+(ok?"pos":lt?"neg":"")+"'>"+(ok?"✓ cubierta":lt?"vencida":"pendiente")+"</small></div>"}).join("")+(sc.length>36?"<small>…y "+(sc.length-36)+" más</small>":"")+"</details>"}
 if(!c.done)h+='<button class="btn alt w" onclick="edLp(\'\',\''+l.id+'\')">'+(deb?"💸 Registrar pago":"💰 Registrar abono")+"</button>";
 return h+"</div>"}
+/* --- Por cobrar agrupado por persona: una tarjeta por persona con cada préstamo, sus condiciones y estado --- */
+function lgroups(L){var g={},o=[];L.forEach(function(l){var q=l.person.trim().toLowerCase();if(!g[q]){g[q]={p:l.person.trim(),L:[]};o.push(g[q])}g[q].L.push(l)});return o}
+function lstat(l){var c=lcalc(l),nx=lpNext(l),d=nx?nx.d:(l.due||"");return{c:c,d:d,a:nx?nx.a:0}}
+function lstBtn(l){return'<button class="btn alt w" onclick="lst(\''+l.id+'\')">📄 Estado de cuenta</button>'}
+function lgcard(G){if(G.L.length===1){var s1=lcard(G.L[0]);return s1.slice(0,-6)+lstBtn(G.L[0])+"</div>"}var deb=G.L[0].dir==="d",cap=0,ia=0,tot=0,amt=0,pc=0,pd=0,late=0,nd="",na=0;
+G.L.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});G.p=G.L[0].person.trim();
+G.L.forEach(function(l){var s=lstat(l),c=s.c;cap+=Math.max(0,c.cap);ia+=c.int+c.fee;tot+=c.sal;amt+=l.amt;pc+=c.pc;pd+=c.pd;if(c.late)late++;if(s.d&&(!nd||s.d<nd)){nd=s.d;na=s.a}});
+var pct=amt?Math.min(100,Math.round(pc*100/amt)):0,dn=nd?dbt(today(),nd):0;
+var h='<div class="card ic" style="margin-top:12px"><div class="sr"><span class="av" style="--c:'+(deb?"#f59e0b":"#0ea5e9")+'">'+(deb?"💸":"🤝")+'</span><span class="grow"><b>'+e(G.p)+'</b><small>'+G.L.length+(deb?" deudas activas":" préstamos activos")+" · desde el "+fdt(G.L[0].date)+"</small></span></div>";
+h+='<div class="kp"><div><b>'+M$(cap)+'</b><small>capital</small></div><div><b>'+M$(ia)+'</b><small>interés y admin.</small></div><div><b>'+M$(tot)+'</b><small>total hoy</small></div></div><div class="bar" style="--c:'+(late?"#e11d48":"#10b981")+'"><i style="width:'+pct+'%"></i></div><small>Capital inicial '+M$(amt)+" · "+(deb?"has pagado":"te ha pagado")+" en total "+M$(pd)+"</small><br>";
+h+=late?'<span class="bd no">⚠️ '+late+(late===1?(deb?" deuda":" préstamo")+" con pagos vencidos":(deb?" deudas":" préstamos")+" con pagos vencidos")+"</span>":'<span class="bd ok">'+(nd?"Próximo vencimiento: "+fdt(nd)+(na?" · "+M$(na):"")+(dn>=0?" (en "+dn+(dn===1?" día)":" días)"):""):"Pendiente, sin fecha pactada")+"</span>";
+h+=lstBtn(G.L[0])+'<div class="lsubs">'+G.L.map(function(l,i){return lcard(l,i+1)}).join("")+"</div>";
+return h+"</div>"}
+/* --- Estado de cuenta por persona: texto para WhatsApp y Excel. No incluye notas ni nombres de tus cuentas --- */
+function lst(id){if(!S.loans.some(function(x){return x.id===id}))return;ed={k:"lst",id:id};go()}
+var o_form4=form;form=function(){return ed.k==="lst"?fLst():o_form4()};
+function lstData(){var b=S.loans.find(function(x){return x.id===ed.id});if(!b)return null;var dir=b.dir||"p",q=b.person.trim().toLowerCase(),A=S.loans.filter(function(l){return(l.dir||"p")===dir&&l.person.trim().toLowerCase()===q}),byD=function(a,c){return a.date<c.date?-1:a.date>c.date?1:(a.id<c.id?-1:1)};
+var act=A.filter(function(l){return!lcalc(l).done}).sort(byD),pg=A.filter(function(l){return lcalc(l).done}).sort(byD),L=act.concat(pg),num={};L.forEach(function(l,i){num[l.id]=i+1});
+var P=S.lp.filter(function(x){return num[x.loan]}).sort(function(a,c){return a.date<c.date?-1:a.date>c.date?1:0});
+return{p:A.slice().sort(byD)[0].person.trim(),deb:dir==="d",act:act,pg:pg,L:L,num:num,P:P}}
+function lvenc(l,c){var cum=0;lsched(l).forEach(function(x){if(x.d<today())cum+=x.a});return Math.max(0,cum-c.pd)}
+function lstx(l,c){var dl=l.due?dbt(l.due,today()):0,nx=lpNext(l),v=lvenc(l,c);if(c.done)return"Pagado";
+if(c.late)return l.due&&l.due<today()?"Vencido hace "+dl+(dl===1?" día":" días")+" (fecha límite "+fdt(l.due)+")":"Cuotas vencidas por "+M$(v);
+return nx?"Al día. Próxima cuota: "+fdt(nx.d)+" · "+M$(nx.a):l.due?(dl===0?"Vence hoy":"Al día. Fecha límite: "+fdt(l.due)+" (faltan "+(-dl)+(dl===-1?" día)":" días)")):"Pendiente, sin fecha pactada"}
+function lstTxt(D){var w=D.deb,t=["*Estado de cuenta*","*"+D.p+"*","Fecha de corte: "+fdt(today()),""],tot=0;
+D.act.forEach(function(l){var c=lcalc(l),ia=c.int+c.fee;tot+=c.sal;
+t.push("*"+(w?"Deuda ":"Préstamo ")+D.num[l.id]+"* · "+fdt(l.date),"Capital inicial: "+M$(l.amt),"Condiciones: "+lcond(l),(w?"Pagado":"Abonado")+": "+M$(c.pd),"Saldo hoy: *"+M$(c.sal)+"*"+(ia>=1?" (capital "+M$(Math.max(0,c.cap))+" + intereses y adm. "+M$(ia)+")":""),"Estado: "+lstx(l,c),"")});
+var P=D.P.filter(function(x){return D.act.some(function(l){return l.id===x.loan})});
+if(P.length){t.push("*"+(w?"Pagos realizados":"Abonos recibidos")+"*");P.slice(-20).forEach(function(x){t.push("• "+fdt(x.date)+": "+M$(x.amt)+(D.act.length>1?" ("+(w?"deuda ":"préstamo ")+D.num[x.loan]+")":""))});if(P.length>20)t.push("(se muestran los 20 más recientes de "+P.length+")");t.push("")}
+if(D.pg.length){var s=0;D.pg.forEach(function(l){s+=l.amt});t.push((w?"Deudas ya pagadas: ":"Préstamos ya pagados: ")+D.pg.length+" (capital "+M$(s)+")","")}
+t.push("*TOTAL PENDIENTE HOY: "+M$(tot)+"*");if(D.act.some(function(l){return+l.ir>0||+l.fee>0}))t.push("Incluye intereses y administración causados hasta hoy.");return t.join("\n")}
+function lstSheets(D){var hd=function(a){return a.map(function(h){return cS(h,1)})},np=Math.max(D.P.length,1)+1,ar=function(c){return"Abonos!$"+c+"$2:$"+c+"$"+np};
+var r=[[cS("Estado de cuenta",4)],[cS("Persona",4),cS(D.p)],[cS("Fecha de corte",4),cN(dser(today()),2)],[],hd(["N°","Fecha","Capital inicial","Condiciones pactadas","Fecha límite o última cuota",D.deb?"Pagado":"Abonado","Capital pendiente (hoy)","Intereses y adm. pendientes (hoy)","Total hoy","Estado"])],f0=6,cr=[hd(["N°","Fecha pactada","Valor de la cuota","Estado"])],T={a:0,b:0,k:0,i:0,s:0};
+D.L.forEach(function(l,i){var n=f0+i,c=lcalc(l),sc=lsched(l),last=sc.length?sc[sc.length-1].d:(l.due||"");T.a+=l.amt;T.b+=c.pd;T.k+=Math.max(0,c.cap);T.i+=c.int+c.fee;T.s+=c.sal;
+r.push([cN(D.num[l.id]),cN(dser(l.date),2),cN(l.amt,3),cS(lcond(l)),last?cN(dser(last),2):null,cF("SUMIF("+ar("B")+",A"+n+","+ar("C")+")",c.pd,3),cN(Math.max(0,c.cap),3),cN(c.int+c.fee,3),cN(c.sal,3),cS(lstx(l,c))]);
+var cum=0;sc.forEach(function(x){cum+=x.a;cr.push([cN(D.num[l.id]),cN(dser(x.d),2),cN(x.a,3),cS(cum-c.pd<=0.5?"Cubierta":x.d<today()?"Vencida":"Pendiente")])})});
+var e1=f0+D.L.length-1,sm=function(c,v){return cF("SUM("+c+f0+":"+c+e1+")",v,5)};r.push([]);r.push([cS("Total",4),null,sm("C",T.a),null,null,sm("F",T.b),sm("G",T.k),sm("H",T.i),sm("I",T.s)]);
+r.push([]);r.push([cS("Valores calculados a la fecha de corte. El interés y la administración se causan por día sobre el capital pendiente; cada abono paga primero administración, luego intereses y después capital.")]);
+var pr=[hd(["Fecha",D.deb?"N° deuda":"N° préstamo","Monto"])];D.P.forEach(function(x){pr.push([cN(dser(x.date),2),cN(D.num[x.loan]),cN(x.amt,3)])});
+var sh=[{n:"Estado de cuenta",rows:r,w:[8,14,16,46,18,16,18,20,16,44]},{n:"Abonos",rows:pr,w:[14,14,16]}];if(cr.length>1)sh.push({n:"Plan de cuotas",rows:cr,w:[12,16,18,14]});return sh}
+function lstName(D){return"estado-cuenta-"+D.p.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")+"-"+today()+".xlsx"}
+function fLst(){var D=lstData();if(!D){ed=null;return vp()}var t=lstTxt(D);
+return"<h1>Estado de cuenta</h1><p class='msg' style='margin:0 0 10px'>"+e(D.p)+" · corte "+fdt(today())+"</p><div class='card' style='padding:12px 14px'><pre style='white-space:pre-wrap;word-break:break-word;font:inherit;font-size:13.5px;margin:0'>"+e(t).replace(/\*([^*\n]+)\*/g,"<b>$1</b>")+"</pre></div>"+
+"<button class='btn w' style='margin-top:12px' onclick='lstWa()'>💬 Enviar por WhatsApp</button><div class='btns'><button class='btn alt' onclick='lstCopy()'>📋 Copiar texto</button><button class='btn alt' onclick='lstShare()'>📤 Compartir texto</button></div><div class='btns'><button class='btn alt' onclick=\"lstX('d')\">⬇️ Descargar Excel</button><button class='btn alt' onclick=\"lstX('s')\">📎 Compartir Excel</button></div><p class='msg' id='lsm'></p>"+
+"<p class='msg'>WhatsApp se abre con el mensaje listo: tú eliges el contacto y lo envías. Nada se envía solo. El estado de cuenta no incluye tus notas ni los nombres de tus cuentas. Los valores son estimados a la fecha de corte.</p><button class='btn alt w' onclick='cancel()'>‹ Volver</button>"}
+function lstMsg(x){var m=$("lsm");if(m)m.textContent=x}
+function lstWa(){var D=lstData();if(!D)return;window.open("https://wa.me/?text="+encodeURIComponent(lstTxt(D)),"_blank");lstMsg("Se abrió WhatsApp con el mensaje. Elige el contacto y envíalo.")}
+function lstCopy(){var D=lstData();if(!D)return;var t=lstTxt(D),fb=function(){var a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();var ok=false;try{ok=document.execCommand("copy")}catch(x){}a.remove();lstMsg(ok?"Texto copiado. Pégalo en el chat.":"No se pudo copiar. Mantén presionado el texto para seleccionarlo.")};
+if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(function(){lstMsg("Texto copiado. Pégalo en el chat.")},fb);else fb()}
+function lstShare(){var D=lstData();if(!D)return;if(navigator.share)navigator.share({title:"Estado de cuenta",text:lstTxt(D)}).catch(function(){});else lstWa()}
+function lstX(mode){var D=lstData();if(!D)return;var b=wbBuild(lstSheets(D)),nm=lstName(D),f=null;if(mode==="d"){xDown(b,nm);lstMsg("Descargado: "+nm);return}
+try{f=new File([b],nm,{type:b.type})}catch(x){}
+if(f&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:"Estado de cuenta "+D.p,text:"Estado de cuenta al "+fdt(today())}).then(function(){lstMsg("Listo: elige WhatsApp o tu correo en el menú y el Excel va adjunto.")}).catch(function(x){if(!x||x.name!=="AbortError"){xDown(b,nm);lstMsg("Se descargó "+nm+". Adjúntalo en WhatsApp o en tu correo.")}});return}
+xDown(b,nm);lstMsg("Este equipo no permite compartir archivos. Se descargó "+nm+": adjúntalo en WhatsApp o en tu correo.")}
 function lmov(L){var ids={},M=[];L.forEach(function(l){ids[l.id]=l;M.push({k:"l",d:l.date,id:l.id,l:l,a:l.amt})});S.lp.forEach(function(p){if(ids[p.loan])M.push({k:"p",d:p.date,id:p.id,l:ids[p.loan],a:p.amt,n:p.note,c:p.acct})});
 M.sort(function(a,b){return a.d<b.d?1:a.d>b.d?-1:(a.id<b.id?1:-1)});return M}
 function vp(){var ppl=lpeople();if(lpf&&!ppl.some(function(p){return p.toLowerCase()===lpf.toLowerCase()}))lpf="";
@@ -685,7 +743,7 @@ h+="<section class='hero' style='margin-top:12px'><span>"+(deb?(lpf?"Le debes a 
 if(ppl.length>1)h+="<label>Ver a</label><select onchange='lpFilter(this.value)'><option value=''>Todas las personas</option>"+ppl.map(function(p){return"<option value=\""+e(p)+"\""+(p.toLowerCase()===lpf.toLowerCase()?" selected":"")+">"+e(p)+"</option>"}).join("")+"</select>";
 h+="<button class='btn w' onclick='edLoan(\"\",\""+lpd+"\")'>"+(deb?"+ Registrar una deuda":"+ Nuevo préstamo")+"</button><div class='btns'><button class='btn alt' onclick=\"lpX('d')\">⬇️ Descargar Excel</button><button class='btn alt' onclick=\"lpX('s')\">✉️ Enviar por correo</button></div><p class='msg' id='lpm'></p>";
 if(!D.length)return h+"<p class='msg'>"+(deb?"Aquí registras el dinero que le debes a otras personas, con su interés, administración y pacto de pagos. Si pactaste fechas, la app te avisa en Gastos cuando toca pagar; si no, registras tus pagos desde aquí cuando los hagas.":"Aquí registras el dinero que le prestas a otras personas. Puedes pactar interés, cobro de administración y cuotas (iguales, personalizadas o libres). Después registras cada abono y la app te dice cuánto te deben.")+"</p>";
-if(act.length)h+="<h2>"+(deb?"Por pagar":"Por cobrar")+"</h2>"+act.map(lcard).join("");if(dn.length)h+="<h2>Pagados</h2>"+dn.map(lcard).join("");
+if(act.length)h+="<h2>"+(deb?"Por pagar":"Por cobrar")+"</h2>"+(deb?act.map(function(l){return lcard(l)}):lgroups(act).map(lgcard)).join("");if(dn.length)h+="<h2>Pagados</h2>"+dn.map(function(l){return lcard(l)}).join("");
 var M=lmov(L);h+="<h2>Movimientos ("+M.length+")</h2><div class='card'>"+M.slice(0,40).map(function(m){var pr=m.k==="l",sal=pr?!deb:deb;return'<button class="row" onclick="'+(pr?"edLoan":"edLp")+"('"+m.id+"')\"><span class=\"av\" style=\"--c:"+(sal?"#e11d48":"#10b981")+'">'+(sal?"⬆️":"⬇️")+'</span><span class="grow"><b>'+(pr?(deb?"Préstamo recibido de ":"Préstamo a "):(deb?"Pago a ":"Abono de "))+e(m.l.person)+"</b><small>"+fdt(m.d)+(((pr?m.l.acct:m.c))?" · "+e(acct(pr?m.l.acct:m.c)):"")+((pr?m.l.note:m.n)?" · "+e(pr?m.l.note:m.n):"")+'</small></span><b class="amt '+(sal?"neg":"pos")+'">'+(sal?"−":"+")+M$(m.a)+"</b></button>"}).join("")+"</div>"+(M.length>40?"<p class='msg'>Se muestran los 40 más recientes. El Excel trae todos.</p>":"");
 return h+"<p class='msg'>El interés y la administración se calculan por día sobre el capital que queda (mes de 30 días), sin cobrar interés sobre interés. Cada abono paga primero la administración, luego los intereses y al final el capital. Son valores estimados: lo que pacte el contrato manda. Los préstamos no cuentan como gasto ni como ingreso, solo mueven el saldo de la cuenta que elijas.</p>"}
 /* --- formulario de préstamo / deuda --- */
