@@ -873,8 +873,100 @@ if(i>=0)S.tx[i]=o;else S.tx.push(o);Y=+o.date.slice(0,4);Mo=+o.date.slice(5,7)-1
 /* ---------- Arranque ---------- */
 S.hitos=Array.isArray(S.hitos)?S.hitos:[];
 (function(){var n=$("nav"),b=document.createElement("button");b.dataset.t="h";b.innerHTML="<span>🏁</span>Hitos";b.onclick=function(){tab="h";go()};n.insertBefore(b,n.lastElementChild)})();
+/* ---------- Sincronización entre dispositivos (Supabase) ----------
+   - Los datos siguen guardándose primero en el equipo (funciona sin internet).
+   - Cada cambio se registra con su hora; al sincronizar se unen registro por registro:
+     si el mismo registro cambió en dos equipos, gana el cambio más reciente;
+     lo borrado en un equipo se borra en los demás.
+   - Servidor: tabla public.gastos_sync (un documento por usuario, solo visible para su dueño)
+     y función public.gastos_push (escribe solo si nadie guardó antes; si no, se une y reintenta). */
+var SB={url:"https://guyclmdwodxolpfungjj.supabase.co",key:"sb_publishable_7HxDvYgXH6omn3CRYcdXdA_vrQPwVKl"};
+var SY=(function(){try{return JSON.parse(localStorage.getItem("gastos-sync"))||{}}catch(x){return{}}})();
+var syBusy=false,syAgain=false,syTimer=null,syTxt="",syAsk=null;
+function sySave(){try{localStorage.setItem("gastos-sync",JSON.stringify(SY))}catch(x){}}
+function canon(o){if(Array.isArray(o))return"["+o.map(canon).join(",")+"]";if(o&&typeof o==="object")return"{"+Object.keys(o).sort().map(function(k){return JSON.stringify(k)+":"+canon(o[k])}).join(",")+"}";return JSON.stringify(o===undefined?null:o)}
+function hs(s){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return h.toString(36)}
+function rk(x){return x&&typeof x==="object"&&x.id!=null?String(x.id):"#"+hs(canon(x))}
+function syMap(v){var c={};if(Array.isArray(v))v.forEach(function(x){c[rk(x)]=x});else if(v&&typeof v==="object")Object.keys(v).forEach(function(k){c[k]=v[k]});else if(v!==undefined)c["$"]=v;return c}
+/* Registra qué cambió en este equipo desde la última vez (base: solo toma la foto inicial, sin fechas) */
+function syTrack(base){var now=Date.now(),m=SY.m||(SY.m={}),d=SY.d||(SY.d={}),h=SY.h||(SY.h={});
+Object.keys(S).forEach(function(k){var c=syMap(S[k]),hk=h[k]||(h[k]={}),mk=m[k]||(m[k]={}),dk=d[k]||(d[k]={});
+Object.keys(c).forEach(function(id){var x=hs(canon(c[id]));if(hk[id]!==x){if(!base){mk[id]=now;delete dk[id]}hk[id]=x}});
+Object.keys(hk).forEach(function(id){if(!(id in c)){delete hk[id];delete mk[id];if(!base)dk[id]=now}})});sySave()}
+function syRehash(){var h={};Object.keys(S).forEach(function(k){var c=syMap(S[k]),o=h[k]={};Object.keys(c).forEach(function(id){o[id]=hs(canon(c[id]))})});SY.h=h}
+/* Une dos versiones {S,m,d}: por registro gana la fecha más reciente; en empate, la de la nube (R).
+   El orden lo define la nube y lo nuevo de este equipo va al final, para que todos los equipos converjan. */
+function syMerge(L,R){var o={S:{},m:{},d:{}},keys={};[L.S,R.S].forEach(function(s){Object.keys(s||{}).forEach(function(k){keys[k]=1})});
+Object.keys(keys).forEach(function(k){var lv=L.S[k],rv=R.S[k],kind=Array.isArray(lv!==undefined?lv:rv)?"a":(lv!==undefined?lv:rv)&&typeof(lv!==undefined?lv:rv)==="object"?"o":"s";
+var lc=syMap(lv),rc=syMap(rv),lm=(L.m||{})[k]||{},rm=(R.m||{})[k]||{},ld=(L.d||{})[k]||{},rd=(R.d||{})[k]||{},om=o.m[k]={},od=o.d[k]={},out={},ids={};
+[lc,rc,ld,rd].forEach(function(x){Object.keys(x).forEach(function(i){ids[i]=1})});
+Object.keys(ids).forEach(function(id){var inL=id in lc,inR=id in rc,lt=lm[id]||0,rt=rm[id]||0,v,t,has=false;
+if(inL&&inR){if(lt>rt){v=lc[id];t=lt}else{v=rc[id];t=rt}has=true}else if(inL){v=lc[id];t=lt;has=true}else if(inR){v=rc[id];t=rt;has=true}
+var del=Math.max(ld[id]||-1,rd[id]||-1);
+if(del>=0&&(!has||del>=t))od[id]=del;else if(has){out[id]=v;if(t)om[id]=t}});
+if(kind==="a"){var seen={},arr=[];(Array.isArray(rv)?rv:[]).concat(Array.isArray(lv)?lv:[]).forEach(function(x){var id=rk(x);if(id in out&&!seen[id]){seen[id]=1;arr.push(out[id])}});o.S[k]=arr}
+else if(kind==="o")o.S[k]=out;else o.S[k]=("$" in out)?out["$"]:(lv!==undefined?lv:rv)});return o}
+/* ¿Este equipo tiene datos propios (más allá de los que trae la app nueva)? */
+function syOwn(){return!!(S.tx.length||S.mv.length||S.inv.length||S.rec.length||S.goals.length||S.gc.length||S.hitos.length||S.loans.length||S.lp.length||S.cards.length||S.accts.length>1||S.budget||canon(S.cats)!==canon(D.cats))}
+/* --- conexión --- */
+function syErr(j,st){var c=(j&&(j.error_code||j.code||j.error))||"",m=(j&&(j.msg||j.message||j.error_description))||"";
+if(/invalid_credentials|invalid_grant/.test(c)||/Invalid login/i.test(m))return"Correo o contraseña incorrectos.";
+if(/email_not_confirmed/.test(c)||/not confirmed/i.test(m))return"Primero confirma tu correo con el enlace que te enviamos, y luego toca Entrar.";
+if(/user_already_exists/.test(c)||/already registered/i.test(m))return"Ese correo ya tiene cuenta: escribe tu contraseña y toca Entrar.";
+if(/weak_password/.test(c)||/at least/i.test(m))return"La contraseña es muy débil: usa al menos 8 caracteres combinando letras y números.";
+if(/over_.*rate_limit/.test(c)||st===429)return"Demasiados intentos. Espera unos minutos e inténtalo de nuevo.";
+if(/signup_disabled/.test(c))return"El registro de cuentas nuevas está desactivado en tu Supabase.";
+return m||("Error del servidor ("+(st||"?")+").")}
+function syAuth(path,body,tok){return fetch(SB.url+"/auth/v1/"+path,{method:"POST",headers:Object.assign({apikey:SB.key,"Content-Type":"application/json"},tok?{Authorization:"Bearer "+tok}:{}),body:JSON.stringify(body||{})})
+.then(function(r){return r.text().then(function(t){var j={};try{j=t?JSON.parse(t):{}}catch(x){}if(!r.ok){var e=new Error(syErr(j,r.status));e.st=r.status;throw e}return j})})}
+function sySes(j){var u=j.user||{};if(SY.uid&&u.id&&SY.uid!==u.id)SY.rev=null;SY.uid=u.id||SY.uid;SY.ses={at:j.access_token,rt:j.refresh_token,exp:Date.now()+((j.expires_in||3600)-90)*1000,email:u.email||(SY.ses&&SY.ses.email)||""};sySave()}
+function syRefresh(force){if(!SY.ses)return Promise.reject(new Error("Sesión cerrada."));if(!force&&Date.now()<SY.ses.exp)return Promise.resolve();
+return syAuth("token?grant_type=refresh_token",{refresh_token:SY.ses.rt}).then(sySes,function(e){if(e.st&&e.st>=400&&e.st<500){SY.ses=null;SY.rev=null;sySave();throw new Error("Tu sesión expiró. Vuelve a entrar en Ajustes.")}throw e})}
+function syApi(path,opt,retry){return syRefresh().then(function(){return fetch(SB.url+path,Object.assign({},opt,{headers:{apikey:SB.key,Authorization:"Bearer "+SY.ses.at,"Content-Type":"application/json"}}))})
+.then(function(r){if(r.status===401&&!retry)return syRefresh(true).then(function(){return syApi(path,opt,true)});return r.text().then(function(t){var j=null;try{j=t?JSON.parse(t):null}catch(x){}if(!r.ok)throw new Error(syErr(j,r.status));return j})})}
+function syGet(){return syApi("/rest/v1/gastos_sync?select=data,rev&limit=1",{method:"GET"}).then(function(a){return a&&a[0]&&a[0].data?a[0]:null})}
+function syPut(doc,rev){return syApi("/rest/v1/rpc/gastos_push",{method:"POST",body:JSON.stringify({p_data:doc,p_rev:rev})}).then(Number)}
+function syApply(o){var ch=canon(o.S)!==canon(S);SY.m=o.m;SY.d=o.d;if(ch){S=norm(o.S);try{localStorage.setItem("gastos-v1",JSON.stringify(S))}catch(x){}}syRehash();sySave();if(ch&&!ed)render()}
+function syStat(t){syTxt=t;var p=$("sym");if(p)p.innerHTML=t}
+function syNet(e){return e&&e.message&&!/Failed to fetch|NetworkError|Load failed|network/i.test(e.message)?e.message:"Sin conexión: tus cambios quedan guardados en este equipo y se sincronizan al volver el internet."}
+/* Sincroniza: trae la nube, une, y sube el resultado (reintenta si otro equipo guardó al mismo tiempo) */
+function sync(mode){if(!SY.ses)return Promise.resolve();if(syBusy){syAgain=true;return Promise.resolve()}syBusy=true;clearTimeout(syTimer);syStat("Sincronizando…");var tries=0;
+function step(){tries++;return syGet().then(function(row){var L={S:S,m:SY.m||{},d:SY.d||{}},out;
+if(!row)out=L;
+else if(SY.rev==null&&!mode){if(syOwn()){syAsk=row;if(tab==="a"&&!ed)render();return"ask"}out={S:row.data.S,m:row.data.m||{},d:row.data.d||{}}}
+else if(SY.rev==null&&mode==="nube")out={S:row.data.S,m:row.data.m||{},d:row.data.d||{}};
+else out=syMerge(L,row.data);
+var doc={v:1,S:out.S,m:out.m,d:out.d};
+if(row&&canon(doc)===canon(row.data)){syApply(out);SY.rev=row.rev;return"ok"}
+return syPut(doc,row?row.rev:0).then(function(r){if(r<0){if(tries<4)return step();throw new Error("Otro equipo está guardando al mismo tiempo; reintento en un momento.")}syApply(out);SY.rev=r;return"ok"})})}
+return step().then(function(r){syAsk=r==="ask"?syAsk:null;if(r==="ok"){SY.last=Date.now();sySave();syStat(syLast())}else syStat("Elige qué hacer con los datos de este equipo.")},function(x){syStat("<span class='neg'>"+e(syNet(x))+"</span>")})
+.then(function(){syBusy=false;if(syAgain){syAgain=false;syQueue()}})}
+function syQueue(){if(!SY.ses)return;clearTimeout(syTimer);syTimer=setTimeout(sync,1200)}
+function syLast(){if(!SY.last)return"";var d=new Date(SY.last);return"✓ Sincronizado "+(today()===ds(d)?"hoy":fdt(ds(d)))+" a las "+pad(d.getHours())+":"+pad(d.getMinutes())}
+/* --- acciones de la pantalla --- */
+function syForm(){return{em:($("sye")||{}).value.trim(),pw:($("syp")||{}).value}}
+function syIn(){var f=syForm();if(!f.em||!f.pw){syStat("Escribe tu correo y tu contraseña.");return}syStat("Entrando…");
+syAuth("token?grant_type=password",{email:f.em,password:f.pw}).then(function(j){sySes(j);render();return sync()},function(x){syStat("<span class='neg'>"+e(syNet(x))+"</span>")})}
+function syUp(){var f=syForm();if(!f.em||!f.pw){syStat("Escribe tu correo y una contraseña para crear la cuenta.");return}if(f.pw.length<8){syStat("Usa una contraseña de al menos 8 caracteres.");return}syStat("Creando cuenta…");
+syAuth("signup",{email:f.em,password:f.pw}).then(function(j){if(j.access_token){sySes(j);render();return sync()}syStat("Te enviamos un correo a <b>"+e(f.em)+"</b>. Ábrelo, toca el enlace para confirmar y luego vuelve aquí y toca <b>Entrar</b>.")},function(x){syStat("<span class='neg'>"+e(syNet(x))+"</span>")})}
+function syOut(b){if(!sure(b))return;var t=SY.ses&&SY.ses.at;if(t)syAuth("logout",{},t).catch(function(){});SY.ses=null;SY.rev=null;syAsk=null;syTxt="";sySave();render()}
+function syPick(m){syAsk=null;render();sync(m)}
+function syCard(){var h="<h2>Sincronización</h2><div class='card' style='padding:6px 14px 16px'>";
+if(!SY.ses)h+="<p class='msg'>Entra con tu correo para tener los mismos datos en todos tus dispositivos (celular, computador, tablet). Sin entrar, la app sigue funcionando solo en este equipo.</p><label>Correo</label><input id='sye' type='email' autocomplete='username' inputmode='email' value=''><label>Contraseña</label><input id='syp' type='password' autocomplete='current-password'><div class='btns'><button class='btn alt' onclick='syUp()'>Crear cuenta</button><button class='btn' onclick='syIn()'>Entrar</button></div>";
+else if(syAsk)h+="<p class='msg'>Conectado como <b>"+e(SY.ses.email)+"</b>.</p><p>Tu cuenta ya tiene datos en la nube y este equipo también tiene datos propios. ¿Qué hago?</p><button class='btn w' onclick=\"syPick('unir')\">Unir ambos (recomendado)</button><small>Conserva todo lo de la nube y todo lo de este equipo.</small><button class='btn alt w' onclick=\"syPick('nube')\">Usar solo los de la nube</button><small>Los datos de este equipo se reemplazan por los de la nube.</small>";
+else h+="<p class='msg'>Conectado como <b>"+e(SY.ses.email)+"</b>. Tus cambios se sincronizan solos.</p><div class='btns'><button class='btn alt' onclick='syOut(this)'>Cerrar sesión</button><button class='btn' onclick='sync()'>Sincronizar ahora</button></div>";
+return h+"<p class='msg' id='sym'>"+syTxt+"</p></div>"}
+var o_va2=va;va=function(){var h=o_va2();return h.indexOf("<h1>Ajustes</h1>")===0?"<h1>Ajustes</h1>"+syCard()+h.slice(16):syCard()+h};
+var o_save=save;save=function(){o_save();syTrack(false);syQueue()};
+if(!SY.h)syTrack(true);
+syTxt=SY.ses?syLast():"";
+window.addEventListener("online",function(){sync()});
+document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")sync()});
+setInterval(function(){if(document.visibilityState==="visible"&&!syBusy)sync()},60000);
+
 var o_render=render;render=function(){try{o_render()}catch(x){console.error(x);ed=null;$("nav").style.display="flex";$("fab").style.display=tab==="g"?"flex":"none";$("app").innerHTML="<p class='msg neg'>Ocurrió un error al abrir esa pantalla. Tus datos no se modificaron. Toca otra pestaña o vuelve a intentarlo.</p>"}};
 render();
+if(SY.ses)sync();
 if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("service-worker.js").catch(function(){})})}
 </script>
 </body>

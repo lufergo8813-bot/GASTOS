@@ -1,4 +1,4 @@
-const CACHE = "gastos-v14";
+const CACHE = "gastos-v15";
 const FILES = ["./", "./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => c.add(f).catch(() => null)))));
@@ -10,6 +10,7 @@ self.addEventListener("activate", e => {
 });
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
+  if (new URL(e.request.url).origin !== location.origin) return; // la sincronización (Supabase) va directo a internet, sin caché
   e.respondWith(
     caches.match(e.request).then(r => r || fetch(e.request).then(res => {
       if (new URL(e.request.url).origin === location.origin) {
