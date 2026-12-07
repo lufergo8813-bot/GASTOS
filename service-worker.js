@@ -1,7 +1,7 @@
-const CACHE = "gastos-v12";
+const CACHE = "gastos-v14";
 const FILES = ["./", "./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png"];
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => c.add(f).catch(() => null)))));
   self.skipWaiting();
 });
 self.addEventListener("activate", e => {

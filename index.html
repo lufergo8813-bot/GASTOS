@@ -115,6 +115,14 @@ nav button{font-size:11px;padding:7px 2px}
 <button data-t="a"><span>⚙️</span>Ajustes</button>
 </nav>
 <script>
+/* =====================================================================
+   Mis gastos - un solo bloque de código.
+   Orden: 1) base de la app  2) mejoras (cuotas, hitos, préstamos, tarjetas)
+   3) arranque. Las mejoras amplían funciones base con el patrón
+   var o_nombreN = nombre; nombre = function(){ ... o_nombreN() ... }
+   REGLA: cada o_... debe tener un nombre único (si se repite, la app
+   entra en un bucle infinito; fue la falla de la v12).
+   ===================================================================== */
 var MN=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 var PAL=["#4f46e5","#e11d48","#f59e0b","#10b981","#0ea5e9","#a855f7","#f97316","#64748b"];
 var D={budget:0,hitos:[],loans:[],lp:[],cl:{},goals:[],gc:[],gl:{},accts:[{id:"efectivo",name:"Efectivo",init:0}],mv:[],inv:[],rec:[],rl:{},cards:[],tx:[],cats:[["Comida","🍽️"],["Mercado","🛒"],["Transporte","🚌"],["Vivienda","🏠"],["Servicios","💡"],["Salud","💊"],["Ocio","🎬"],["Ropa","👕"],["Educación","📚"],["Otros","📦"]].map(function(c,i){return{id:"c"+i,name:c[0],emoji:c[1],color:PAL[i%8]}})};
@@ -138,12 +146,6 @@ function dots(v){var d=digits(v);return d?Number(d).toLocaleString("es-CO"):""}
 function rid(p){return p+Date.now()+Math.floor(Math.random()*99)}
 function mv(n){var d=new Date(Y,Mo+n,1);Y=d.getFullYear();Mo=d.getMonth();render()}
 function mh(){return '<div class="mn"><button class="ib" onclick="mv(-1)" aria-label="Mes anterior">‹</button><b>'+MN[Mo]+" "+Y+'</b><button class="ib" onclick="mv(1)" aria-label="Mes siguiente">›</button></div>'}
-function render(){
-document.querySelectorAll("nav button").forEach(function(b){b.className=b.dataset.t===tab?"on":""});
-$("fab").style.display=(!ed&&tab==="g")?"flex":"none";
-$("nav").style.display=ed?"none":"flex";
-$("app").innerHTML=ed?form():({g:vg,r:vr,c:vc,i:vi,m:vm,a:va})[tab]();if(ed&&ed.k==="tx")dl();
-}
 function go(){window.scrollTo(0,0);render()}
 function vg(){
 var a=txM(Y,Mo),tot=sum(a),ef=sum(a.filter(function(t){return t.pay==="efectivo"}));
@@ -212,9 +214,6 @@ return h}
 if(ed.k==="cat"){
 return "<h1>"+(ed.id?"Editar categoría":"Nueva categoría")+"</h1><div class='card' style='padding:6px 14px 16px'><label>Nombre</label><input id='fn' maxlength='24' value=\""+e(ed.name)+"\" placeholder='Ej. Mascotas'><label>Emoji</label><input id='fe' maxlength='4' value='"+e(ed.emoji)+"'><label>Color</label><div class='sw'>"+PAL.map(function(c){return'<button style="--c:'+c+'" class="'+(c===ed.color?"on":"")+'" aria-label="Color" onclick="pick(\'color\',\''+c+'\')"></button>'}).join("")+"</div></div><div class='btns'><button class='btn alt' onclick='cancel()'>Cancelar</button><button class='btn' onclick='svCat()'>Guardar</button></div>"+(ed.id?"<button class='btn del w' onclick='rmCat(this)'>Eliminar categoría</button><p class='msg'>Los gastos de esta categoría quedarán como Sin categoría.</p>":"")}
 return "<h1>"+(ed.id?"Editar tarjeta":"Nueva tarjeta")+"</h1><div class='card' style='padding:6px 14px 16px'><label>Nombre</label><input id='fn' maxlength='30' value=\""+e(ed.name)+"\" placeholder='Ej. Visa Bancolombia'></div><div class='btns'><button class='btn alt' onclick='cancel()'>Cancelar</button><button class='btn' onclick='svCard()'>Guardar</button></div>"+(ed.id?"<button class='btn del w' onclick='rmCard(this)'>Eliminar tarjeta</button>":"")}
-function svTx(){keep();var amt=Number(digits(ed.amt));if(!amt){$("fa").focus();return}if(!ed.date){$("fd").focus();return}
-var o={id:ed.id||rid("t"),amt:amt,cat:ed.cat,pay:ed.pay,acct:ed.pay==="cuenta"?ed.acct:"",card:ed.pay==="tarjeta"?ed.card:"",date:ed.date,note:ed.note.trim()},i=S.tx.findIndex(function(t){return t.id===ed.id});
-if(i>=0)S.tx[i]=o;else S.tx.push(o);Y=+o.date.slice(0,4);Mo=+o.date.slice(5,7)-1;save();ed=null;tab="g";go()}
 function sure(b){if(b.dataset.s){return true}b.dataset.s=1;b.textContent="Toca otra vez para confirmar";return false}
 function rmTx(b){if(!sure(b))return;S.tx=S.tx.filter(function(t){return t.id!==ed.id});save();ed=null;go()}
 function svCat(){keep();var n=ed.name.trim();if(!n){$("fn").focus();return}var o={id:ed.id||rid("c"),name:n,emoji:ed.emoji.trim()||"🏷️",color:ed.color},i=S.cats.findIndex(function(c){return c.id===ed.id});
@@ -310,29 +309,7 @@ function svMv(){keep();var amt=Number(digits(ed.amt)),t=ed.type;if(!amt){$("fa")
 var o={id:ed.id||rid("m"),type:t,from:t==="ingreso"?"":ed.from,to:ed.to,amt:amt,date:ed.date,note:(ed.note||"").trim()},i=S.mv.findIndex(function(m){return m.id===ed.id});if(i>=0)S.mv[i]=o;else S.mv.push(o);save();ed=null;go()}
 function edCard(id){var c=S.cards.find(function(x){return x.id===id});ed=c?{k:"kard",id:id,name:c.name,debt:c.debt0?dots(c.debt0):"",d0:c.d0||today(),cut:c.cut?String(c.cut):"",rate:c.rate?String(c.rate).replace(".",","):""}:{k:"kard",name:"",debt:"",d0:today(),cut:"",rate:""};go()}
 function fKard(){return"<h1>"+(ed.id?"Editar tarjeta":"Nueva tarjeta")+"</h1><div class='card' style='padding:6px 14px 16px'><label>Nombre</label><input id='fn' maxlength='30' value=\""+e(ed.name)+"\" placeholder='Ej. Visa Bancolombia'><label>Deuda actual en la tarjeta (COP)</label><input id='fa' inputmode='numeric' placeholder='$ 0' value='"+ed.debt+"' oninput='this.value=dots(this.value)'><label>Fecha de ese saldo</label><input type='date' id='fd' value='"+ed.d0+"'><label>Día de corte (1 a 31)</label><input id='fc' inputmode='numeric' maxlength='2' placeholder='Ej. 15' value='"+e(ed.cut)+"'><label>Tasa de interés (% efectiva anual)</label><input id='fr' inputmode='decimal' placeholder='Ej. 28,5' value='"+e(ed.rate)+"'></div><p class='msg'>La deuda arranca con el saldo que indiques y sube con cada gasto que registres con esta tarjeta desde esa fecha. Baja cuando registres un pago (Cuentas > 💳 Pagar). El interés es una estimación: tu banco puede calcularlo distinto.</p>"+bts("svKard",ed.id?"rmCard":"")}
-function svKard(){keep();var n=ed.name.trim();if(!n){$("fn").focus();return}var cu=parseInt(ed.cut,10),r=parseFloat(String(ed.rate).replace(",","."));
-var o={id:ed.id||rid("k"),name:n,debt0:Number(digits(ed.debt))||0,d0:ed.d0||today(),cut:cu>=1&&cu<=31?cu:0,rate:isNaN(r)||r<0?0:r},i=S.cards.findIndex(function(c){return c.id===ed.id});if(i>=0)S.cards[i]=o;else S.cards.push(o);save();ed=null;go()}
 var FQ={q:"Cada quincena (días 15 y fin de mes)",q1:"Solo primera quincena (día 15)",q2:"Solo segunda quincena (fin de mes)",m:"Una vez al mes"};
-function dues(r){var out=[],s=new Date(r.start+"T00:00:00"),t=new Date(today()+"T00:00:00"),d=new Date(s.getFullYear(),s.getMonth(),1);
-while(d<=t){var y=d.getFullYear(),m=d.getMonth(),L=new Date(y,m+1,0).getDate(),ys=r.freq==="q"?[15,L]:r.freq==="q1"?[15]:r.freq==="q2"?[L]:[Math.min(r.day||1,L)];
-ys.forEach(function(x){var dt=new Date(y,m,x);if(dt>=s&&dt<=t)out.push(ds(dt))});d=new Date(y,m+1,1)}return out}
-function pend(){var L=[];S.rec.forEach(function(r){dues(r).forEach(function(d){var k=r.id+"|"+d;if(!S.rl[k])L.push({r:r,d:d,k:k})})});L.sort(function(a,b){return a.d<b.d?-1:1});
-var h="<button class='btn alt w' onclick=\"edMv('ingreso')\">💰 Registrar ingreso</button>";h+=gb();if(!L.length)return h;
-return h+"<h2>Por confirmar ("+L.length+")</h2><div class='card'>"+L.map(function(x){var c=cat(x.r.cat);return'<div class="row2"><span class="av" style="--c:'+c.color+'">'+c.emoji+'</span><span class="grow"><b>'+e(x.r.name)+"</b><small>"+fdt(x.d)+" · "+M$(x.r.amt)+'</small></span><button class="ib" aria-label="No se hizo" onclick="rc(\''+x.k+'\',0)">✕</button><button class="ib" aria-label="Sí se hizo" style="background:var(--ac);color:var(--on)" onclick="rc(\''+x.k+'\',1)">✓</button></div>'}).join("")+"</div><p class='msg'>¿Se hicieron estos pagos programados? ✓ los registra como gasto y ✕ los omite.</p>"}
-function rc(k,ok){var p=k.split("|"),r=S.rec.find(function(x){return x.id===p[0]});if(!r||S.rl[k])return;S.rl[k]=ok?"ok":"no";
-if(ok)S.tx.push({id:rid("t"),amt:r.amt,cat:r.cat,pay:r.pay,acct:r.pay==="cuenta"?r.acct:"",card:r.pay==="tarjeta"?r.card:"",date:p[1],note:r.name+" (recurrente)"});save();render()}
-function recList(){var h="<h2>Gastos recurrentes</h2>";h+=S.rec.length?"<div class='card'>"+S.rec.map(function(r){var c=cat(r.cat);return'<div class="row2"><span class="av" style="--c:'+c.color+'">'+c.emoji+'</span><span class="grow"><b>'+e(r.name)+"</b><small>"+M$(r.amt)+" · "+(r.freq==="m"?"cada mes, día "+r.day:FQ[r.freq])+'</small></span><button class="ib" onclick="edRec(\''+r.id+'\')" aria-label="Editar">✎</button></div>'}).join("")+"</div>":"<p class='msg'>Programa pagos fijos (arriendo, servicios, cuotas). Cuando llegue la fecha, la app te pedirá confirmar en la pestaña Gastos si se hicieron.</p>";return h+"<button class='btn alt w' onclick='edRec()'>+ Nuevo gasto recurrente</button>"}
-function edRec(id){var r=S.rec.find(function(x){return x.id===id});ed=r?{k:"rec",id:id,name:r.name,amt:dots(r.amt),cat:r.cat,pay:r.pay,acct:r.acct||"",card:r.card||"",freq:r.freq,day:String(r.day||1),start:r.start}:{k:"rec",name:"",amt:"",cat:S.cats[0]?S.cats[0].id:"",pay:"efectivo",acct:"",card:"",freq:"q",day:"1",start:today()};go()}
-function fRec(){var h="<h1>"+(ed.id?"Editar recurrente":"Gasto recurrente")+"</h1><div class='card' style='padding:6px 14px 16px'><label>Nombre</label><input id='fn' maxlength='40' value=\""+e(ed.name)+"\" placeholder='Ej. Arriendo'></div>"+amtBox("Monto (COP)",ed.amt);
-h+="<label>Categoría</label><select id='fcat'>"+S.cats.map(function(c){return"<option value='"+c.id+"'"+(c.id===ed.cat?" selected":"")+">"+c.emoji+" "+e(c.name)+"</option>"}).join("")+"</select>";
-h+="<label>Medio de pago</label><select onchange=\"pickRP(this.value)\"><option value='efectivo'"+(ed.pay==="efectivo"?" selected":"")+">💵 Efectivo</option>"+S.accts.filter(function(a){return a.id!=="efectivo"}).map(function(a){return"<option value='a:"+a.id+"'"+(ed.pay==="cuenta"&&ed.acct===a.id?" selected":"")+">🏦 "+e(a.name)+"</option>"}).join("")+"<option value='tarjeta'"+(ed.pay==="tarjeta"?" selected":"")+">💳 Tarjeta de crédito</option></select>";
-if(ed.pay==="tarjeta")h+=S.cards.length?"<label>¿Con cuál tarjeta?</label><select id='fcard'>"+S.cards.map(function(c){return"<option value='"+c.id+"'"+(c.id===ed.card?" selected":"")+">"+e(c.name)+"</option>"}).join("")+"</select>":"<p class='msg'>Primero agrega una tarjeta en Ajustes.</p>";
-h+="<label>Frecuencia</label><select onchange=\"pick('freq',this.value)\">"+Object.keys(FQ).map(function(k){return"<option value='"+k+"'"+(k===ed.freq?" selected":"")+">"+FQ[k]+"</option>"}).join("")+"</select>";
-if(ed.freq==="m")h+="<label>Día del mes (1 a 31)</label><input id='fy' inputmode='numeric' maxlength='2' value='"+e(ed.day)+"'>";
-h+="<label>Empieza el</label><input type='date' id='fd' value='"+ed.start+"'><p class='msg'>Desde esa fecha, en cada fecha de pago la app te preguntará si se hizo. Si eliges una fecha pasada, te preguntará también por las anteriores.</p>";
-return h+bts("svRec",ed.id?"rmRec":"")}
-function svRec(){keep();var amt=Number(digits(ed.amt)),n=ed.name.trim();if(!n){$("fn").focus();return}if(!amt){$("fa").focus();return}if(!ed.start){$("fd").focus();return}
-var dy=parseInt(ed.day,10),o={id:ed.id||rid("r"),name:n,amt:amt,cat:ed.cat,pay:ed.pay,acct:ed.pay==="cuenta"?ed.acct:"",card:ed.pay==="tarjeta"?ed.card:"",freq:ed.freq,day:dy>=1&&dy<=31?dy:1,start:ed.start},i=S.rec.findIndex(function(r){return r.id===ed.id});if(i>=0)S.rec[i]=o;else S.rec.push(o);save();ed=null;go()}
 function rmRec(b){if(!sure(b))return;S.rec=S.rec.filter(function(r){return r.id!==ed.id});save();ed=null;go()}
 /* ===== METAS DE AHORRO ===== */
 function dd(s){return new Date(s+"T00:00:00")}
@@ -357,8 +334,6 @@ var p=gpace(g);o.pace=p;
 if(!o.done&&p){o.need=Math.ceil(rem/p.pd);o.eta=o.need>36500?null:addD(t,o.need)}
 return o}
 function gpend(){var L=[];S.goals.forEach(function(g){if(!g.auto||gsv(g)>=g.target)return;dues(g.auto).forEach(function(d){var k=g.id+"|"+d;if(!S.gl[k])L.push({g:g,d:d,k:k})})});L.sort(function(a,b){return a.d<b.d?-1:1});return L}
-function gb(){var p=gpend().length,late=S.goals.filter(function(g){return ginfo(g).late}).length;if(!p&&!late)return"";
-return"<button class='btn alt w' onclick=\"tab='m';go()\">🎯 "+(p?p+(p===1?" aporte de ahorro por confirmar":" aportes de ahorro por confirmar"):"")+(p&&late?" · ":"")+(late?late+(late===1?" meta atrasada":" metas atrasadas"):"")+"</button>"}
 function gco(k,ok){var p=k.split("|"),g=S.goals.find(function(x){return x.id===p[0]});if(!g||S.gl[k])return;S.gl[k]=ok?"ok":"no";
 if(ok&&g.auto){var a=Math.min(g.auto.amt,g.target-gsv(g));if(a>0)S.gc.push({id:rid("p"),goal:g.id,kind:"a",acct:S.accts.some(function(x){return x.id===g.auto.acct})?g.auto.acct:"efectivo",amt:a,date:p[1],note:"Aporte automático"})}
 save();render()}
@@ -431,10 +406,8 @@ function rmGc(b){if(!sure(b))return;S.gc=S.gc.filter(function(p){return p.id!==e
 
 document.querySelectorAll("nav button").forEach(function(b){b.onclick=function(){tab=b.dataset.t;go()}});
 $("fab").onclick=function(){edTx()};
-render();
-if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("service-worker.js").catch(function(){})})}
-</script>
-<script>
+
+
 /* ===== MEJORAS v2: cuotas por quincena + hitos financieros ===== */
 (function(){var st=document.createElement("style");st.textContent=
 "nav{gap:2px}nav button{font-size:10px;padding:7px 1px;letter-spacing:-.01em}"+
@@ -885,7 +858,7 @@ var owed=Math.max(0,tot-paid);return{nd:nd,owed:owed,int:Math.min(Math.max(0,ti-
 var o_debt=debt;debt=function(c){var d=o_debt(c);if(!c.d0)return d;var si=0,t=today();citems(c).forEach(function(x){if(x.d<=t)si+=x.int});return d+Math.min(cpaid(c),si)};
 var o_pyX=pyX;pyX=function(t){var s=o_pyX(t);return t.pay==="tarjeta"&&t.cuotas>1?s+" · "+t.cuotas+" cuotas":s};
 var o_edTx=edTx;edTx=function(id){o_edTx(id);var t=S.tx.find(function(x){return x.id===id});ed.cuo=t&&t.cuotas?String(t.cuotas):"1";ed.noint=t&&t.noint?"1":"0";render()};
-var o_form4=form;form=function(){var h=o_form4();if(ed.k==="tx"&&ed.pay==="tarjeta")h=h.replace("<label>Fecha</label>",function(){return"<label>¿A cuántas cuotas?</label><input id='fq1' inputmode='numeric' maxlength='2' value='"+e(ed.cuo||"1")+"' oninput='dl()'><label>Intereses de las cuotas</label><select id='fni' onchange='dl()'><option value='0'"+(ed.noint==="1"?"":" selected")+">Con el interés de la tarjeta</option><option value='1'"+(ed.noint==="1"?" selected":"")+">Sin interés (0 %)</option></select><p class='msg' id='cqm'></p><label>Fecha</label>"});return h};
+var o_form5=form;form=function(){var h=o_form5();if(ed.k==="tx"&&ed.pay==="tarjeta")h=h.replace("<label>Fecha</label>",function(){return"<label>¿A cuántas cuotas?</label><input id='fq1' inputmode='numeric' maxlength='2' value='"+e(ed.cuo||"1")+"' oninput='dl()'><label>Intereses de las cuotas</label><select id='fni' onchange='dl()'><option value='0'"+(ed.noint==="1"?"":" selected")+">Con el interés de la tarjeta</option><option value='1'"+(ed.noint==="1"?" selected":"")+">Sin interés (0 %)</option></select><p class='msg' id='cqm'></p><label>Fecha</label>"});return h};
 function cprev(){var p=$("cqm");if(!p||!ed||ed.k!=="tx"||!$("fq1"))return;var a=Number(digits($("fa").value))||0,q=parseInt($("fq1").value,10)||1,sel=$("fc"),cid=sel?sel.value:ed.card,c=S.cards.find(function(x){return x.id===cid}),ni=$("fni")&&$("fni").value==="1";
 if(q<2){p.textContent="A una cuota: se paga completo en tu próximo pago, sin intereses si pagas el total del extracto.";return}if(!a){p.textContent="";return}
 var i=!ni&&c&&c.rate>0?Math.pow(1+c.rate/100,1/12)-1:0,pm=i>0?a*i/(1-Math.pow(1+i,-q)):a/q;
@@ -900,7 +873,9 @@ if(i>=0)S.tx[i]=o;else S.tx.push(o);Y=+o.date.slice(0,4);Mo=+o.date.slice(5,7)-1
 /* ---------- Arranque ---------- */
 S.hitos=Array.isArray(S.hitos)?S.hitos:[];
 (function(){var n=$("nav"),b=document.createElement("button");b.dataset.t="h";b.innerHTML="<span>🏁</span>Hitos";b.onclick=function(){tab="h";go()};n.insertBefore(b,n.lastElementChild)})();
+var o_render=render;render=function(){try{o_render()}catch(x){console.error(x);ed=null;$("nav").style.display="flex";$("fab").style.display=tab==="g"?"flex":"none";$("app").innerHTML="<p class='msg neg'>Ocurrió un error al abrir esa pantalla. Tus datos no se modificaron. Toca otra pestaña o vuelve a intentarlo.</p>"}};
 render();
+if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("service-worker.js").catch(function(){})})}
 </script>
 </body>
 </html>
