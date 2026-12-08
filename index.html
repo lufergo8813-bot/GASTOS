@@ -873,6 +873,133 @@ if(i>=0)S.tx[i]=o;else S.tx.push(o);Y=+o.date.slice(0,4);Mo=+o.date.slice(5,7)-1
 /* ---------- Arranque ---------- */
 S.hitos=Array.isArray(S.hitos)?S.hitos:[];
 (function(){var n=$("nav"),b=document.createElement("button");b.dataset.t="h";b.innerHTML="<span>🏁</span>Hitos";b.onclick=function(){tab="h";go()};n.insertBefore(b,n.lastElementChild)})();
+/* ---------- Subida masiva de gastos y movimientos desde Excel ----------
+   Plantilla: hoja Gastos, hoja Movimientos (ingresos, transferencias, pagos de tarjeta) y hoja Listas
+   con tus categorías, cuentas y tarjetas. También lee cualquier Excel/CSV con esos títulos, o filas pegadas.
+   Antes de importar muestra una vista previa: filas listas, con error, repetidas (se omiten) y lo que se creará. */
+var XG=[["date",/^fecha/],["amt",/monto|valor|importe/],["cat",/categ/],["pay",/medio|forma de pago|^pago|pagado con|cuenta|tarjeta/],["cuo",/cuota/],["noint",/interes/],["note",/nota|descrip|detalle|concepto|observ/]];
+var XM=[["date",/^fecha/],["type",/^tipo/],["amt",/monto|valor|importe/],["from",/desde|origen|sale de|de la cuenta/],["to",/hacia|destino|entra a|a la cuenta/],["note",/nota|descrip|detalle|concepto|observ/]];
+var XT={ingreso:"Ingreso",transfer:"Transferencia",pagotc:"Pago de tarjeta"};
+function xHead(rows,K,need){for(var r=0;r<Math.min(rows.length,8);r++){var ix={};Array.prototype.forEach.call(rows[r]||[],function(c,j){var s=nrm(c);if(!s)return;K.some(function(k){if(ix[k[0]]==null&&k[1].test(s)){ix[k[0]]=j;return true}})});
+if(need.every(function(k){return ix[k]!=null}))return{r:r,ix:ix}}return null}
+function xKind(rows){if(rows[0]&&nrm(rows[0][0])==="instrucciones")return null;var m=xHead(rows,XM,["date","type","amt"]);if(m)return{k:"mv",h:m};var g=xHead(rows,XG,["date","amt"]);if(g&&(g.ix.cat!=null||g.ix.pay!=null))return{k:"tx",h:g};return null}
+function xStr(v){return String(v==null?"":v).trim()}
+/* Resolución de nombres: busca la categoría/cuenta/tarjeta existente; si no existe la anota para crearla */
+function xReg(){var R={cat:{},acct:{},card:{},nw:{cat:{},acct:{},card:{}}};S.cats.forEach(function(c){R.cat[nrm(c.name)]=c.id});S.accts.forEach(function(a){R.acct[nrm(a.name)]=a.id});R.acct["efectivo"]="efectivo";S.cards.forEach(function(c){R.card[nrm(c.name)]=c.id});return R}
+function xGet(R,t,name,d){var k=nrm(name);if(R[t][k])return R[t][k];if(!R.nw[t][k])R.nw[t][k]={name:name.replace(/\s+/g," ").trim(),id:"new:"+t+":"+k,d:d};else if(d&&d<R.nw[t][k].d)R.nw[t][k].d=d;return R.nw[t][k].id}
+function xCardName(s){return s.replace(/^tarjeta(\s+de\s+cr[eé]dito)?\s*[:\-]?\s*/i,"").trim()}
+function xPay(R,v,d){var s=xStr(v),n=nrm(s);if(!n||n==="efectivo"||n==="cash")return{pay:"efectivo",acct:"",card:""};
+if(/^(tarjeta|tc\b|t\.c\.)/.test(n)){var cn=xCardName(s.replace(/^(tc|t\.c\.)\s*/i,""));if(!cn){if(S.cards.length===1)return{pay:"tarjeta",acct:"",card:S.cards[0].id};return{err:"Indica cuál tarjeta (ej. Tarjeta Visa)"}}return{pay:"tarjeta",acct:"",card:xGet(R,"card",cn,d)}}
+if(R.card[n]&&!R.acct[n])return{pay:"tarjeta",acct:"",card:R.card[n]};
+var an=s.replace(/^cuenta\s*[:\-]?\s*/i,"").trim();if(nrm(an)==="efectivo")return{pay:"efectivo",acct:"",card:""};return{pay:"cuenta",acct:xGet(R,"acct",an,d),card:""}}
+function xAcct(R,v,d){var s=xStr(v).replace(/^cuenta\s*[:\-]?\s*/i,"").trim();return!s||nrm(s)==="efectivo"?"efectivo":xGet(R,"acct",s,d)}
+function xType(v){var n=nrm(v);if(/^ingres|^entrada|^abono a cuenta|^salario|^sueldo/.test(n))return"ingreso";if(/^transf|^trasl|^traspas|^mover/.test(n))return"transfer";if(/pago.*(tarjeta|tc)|^pago$|^pagotc/.test(n))return"pagotc";return""}
+function xParse(sheets){var R=xReg(),it=[],nS=0;
+sheets.forEach(function(sh){var rows=sh.rows,kd=xKind(rows);if(!kd)return;nS++;var ix=kd.h.ix;
+for(var r=kd.h.r+1;r<rows.length;r++){var w=rows[r]||[];if(!Array.prototype.some.call(w,function(c){return xStr(c)!==""}))continue;
+var g=function(k){var v=ix[k]==null?"":w[ix[k]];return v==null?"":v},d=xDate(g("date")),amt=xNum(g("amt")),o={src:sh.name,n:r+1,k:kd.k,date:d,amt:amt,note:xStr(g("note")).slice(0,60),warn:[]};
+if(!d)o.err="Fecha no válida (usa día/mes/año)";else if(!amt)o.err="Monto no válido";
+if(kd.k==="tx"){var cn=xStr(g("cat"));if(!cn){cn="Otros";o.warn.push("sin categoría → Otros")}o.cat=xGet(R,"cat",cn,d);
+var p=xPay(R,g("pay"),d);if(p.err)o.err=o.err||p.err;else{o.pay=p.pay;o.acct=p.acct;o.card=p.card}
+if(!xStr(g("pay")))o.warn.push("sin medio de pago → Efectivo");
+var q=parseInt(xStr(g("cuo")),10);if(q>1){if(o.pay==="tarjeta"){o.cuotas=Math.min(q,60);if(/^(si|s|x|1|true|sin interes)$/.test(nrm(g("noint"))))o.noint=1}else o.warn.push("cuotas ignoradas: no es tarjeta")}}
+else{var t=xType(g("type"));o.type=t;if(!t)o.err=o.err||"Tipo no válido (Ingreso, Transferencia o Pago de tarjeta)";
+else if(t==="ingreso"){o.from="";o.to=xAcct(R,g("to")||g("from"),d)}
+else if(t==="transfer"){if(!xStr(g("from"))||!xStr(g("to")))o.err=o.err||"Indica la cuenta Desde y la cuenta Hacia";else{o.from=xAcct(R,g("from"),d);o.to=xAcct(R,g("to"),d);if(o.from===o.to)o.err=o.err||"Desde y Hacia son la misma cuenta"}}
+else{o.from=xAcct(R,g("from"),d);var tn=xCardName(xStr(g("to")));if(!tn){if(S.cards.length===1)o.to=S.cards[0].id;else o.err=o.err||"Indica la tarjeta en Hacia"}else o.to=xGet(R,"card",tn,d)}}
+it.push(o)}});
+/* repetidos: cada registro existente "cubre" una fila igual del archivo */
+var have={},key=function(o){return o.k==="tx"?["t",o.date,o.amt,o.cat,o.pay,o.acct||"",o.card||""].join("|"):["m",o.date,o.type,o.amt,o.from||"",o.to||""].join("|")};
+S.tx.forEach(function(t){var k=key({k:"tx",date:t.date,amt:t.amt,cat:t.cat,pay:t.pay,acct:t.acct,card:t.card});have[k]=(have[k]||0)+1});
+S.mv.forEach(function(m){var k=key({k:"mv",date:m.date,type:m.type,amt:m.amt,from:m.from,to:m.to});have[k]=(have[k]||0)+1});
+it.forEach(function(o){if(o.err)return;var k=key(o);if(have[k]>0){have[k]--;o.dup=1}});
+/* solo se crean los nombres nuevos que usa alguna fila que sí se importa */
+var used={};it.forEach(function(o){if(o.err||o.dup)return;[o.cat,o.acct,o.card,o.from,o.to].forEach(function(x){if(x&&String(x).indexOf("new:")===0)used[x]=1})});
+var nw={};["cat","acct","card"].forEach(function(t){nw[t]=Object.keys(R.nw[t]).map(function(k){return R.nw[t][k]}).filter(function(x){return used[x.id]})});
+return{items:it,nw:nw,sheets:nS}}
+function xNm(id,t){if(!id)return"";if(String(id).indexOf("new:")===0){var p=String(id).split(":");return(ed&&ed.nwn&&ed.nwn[id])||p.slice(2).join(":")}return t==="cat"?cat(id).name:t==="card"?(cardName(id)||"Tarjeta"):acct(id)}
+function xLine(o){if(o.k==="tx")return M$(o.amt)+" · "+e(xNm(o.cat,"cat"))+" · "+(o.pay==="tarjeta"?"Tarjeta "+e(xNm(o.card,"card"))+(o.cuotas?" · "+o.cuotas+" cuotas"+(o.noint?" sin interés":""):""):o.pay==="cuenta"?e(xNm(o.acct,"acct")):"Efectivo");
+return XT[o.type]+" "+M$(o.amt)+" · "+(o.type==="ingreso"?"a "+e(xNm(o.to,"acct")):o.type==="transfer"?e(xNm(o.from,"acct"))+" → "+e(xNm(o.to,"acct")):"de "+e(xNm(o.from,"acct"))+" a "+e(xNm(o.to,"card")))}
+/* --- pantalla --- */
+function edXim(){ed={k:"xim",items:null,msg:""};go()}
+function xShow(sheets){var P=xParse(sheets);if(!P.sheets){ed.msg="No encontré una hoja con los títulos esperados. Usa la plantilla, o asegúrate de que la primera fila tenga: Fecha, Monto, Categoría, Medio de pago (gastos) o Fecha, Tipo, Monto, Desde, Hacia (movimientos).";ed.items=null}
+else if(!P.items.length){ed.msg="El archivo tiene los títulos pero no encontré filas con datos debajo.";ed.items=null}
+else{ed.items=P.items;ed.nw=P.nw;ed.nwn={};["cat","acct","card"].forEach(function(t){P.nw[t].forEach(function(x){ed.nwn[x.id]=x.name})});ed.msg=""}render()}
+async function xFile(inp){var f=inp.files&&inp.files[0];if(!f)return;
+try{var sh;if(/\.xlsx$/i.test(f.name)){if(typeof DecompressionStream==="undefined")throw new Error("Este navegador no puede leer .xlsx. Pega las filas copiadas desde Excel.");sh=xlsxSheets(await unzipX(await f.arrayBuffer())).map(function(rows,i){return{name:"Hoja "+(i+1),rows:rows}});
+var nm=await xSheetNames(f);sh.forEach(function(s,i){if(nm[i])s.name=nm[i]})}
+else if(/\.xls$/i.test(f.name))throw new Error("Los .xls antiguos no se pueden leer. Guárdalo como .xlsx o CSV.");
+else{var b=await f.arrayBuffer(),t;try{t=new TextDecoder("utf-8",{fatal:true}).decode(b)}catch(x){t=new TextDecoder("windows-1252").decode(b)}sh=[{name:"Archivo",rows:csvRows(t.replace(/^﻿/,""))}]}
+xShow(sh)}catch(x){ed.msg=x&&x.message&&x.message.length<140?x.message:"No pude leer ese archivo. Usa .xlsx o CSV, o pega las filas copiadas desde Excel.";render()}}
+/* nombres de las hojas (para decir "Hoja Gastos, fila 12"); si falla, quedan como Hoja 1, 2… */
+async function xSheetNames(f){try{var u=new Uint8Array(await f.arrayBuffer()),dv=new DataView(u.buffer),i=u.length-22,td=new TextDecoder();while(i>=0&&dv.getUint32(i,true)!==0x06054b50)i--;if(i<0)return[];
+var n=dv.getUint16(i+10,true),off=dv.getUint32(i+16,true),wb=null,rel=null;
+for(var k=0;k<n;k++){var meth=dv.getUint16(off+10,true),csz=dv.getUint32(off+20,true),nl=dv.getUint16(off+28,true),el=dv.getUint16(off+30,true),cl2=dv.getUint16(off+32,true),lh=dv.getUint32(off+42,true),name=td.decode(u.subarray(off+46,off+46+nl));off+=46+nl+el+cl2;
+if(name!=="xl/workbook.xml"&&name!=="xl/_rels/workbook.xml.rels")continue;var st=lh+30+dv.getUint16(lh+26,true)+dv.getUint16(lh+28,true),data=u.subarray(st,st+csz),txt=td.decode(meth===0?data:await inflRaw(data));if(name==="xl/workbook.xml")wb=txt;else rel=txt}
+if(!wb||!rel)return[];var P=new DOMParser(),R={},out=[];Array.prototype.forEach.call(P.parseFromString(rel,"text/xml").getElementsByTagName("Relationship"),function(r){R[r.getAttribute("Id")]=r.getAttribute("Target")});
+Array.prototype.forEach.call(P.parseFromString(wb,"text/xml").getElementsByTagName("sheet"),function(s){var t=R[s.getAttribute("r:id")]||"",m=t.match(/sheet(\d+)\.xml$/);if(m)out[+m[1]-1]=s.getAttribute("name")});return out}catch(x){return[]}}
+function xPaste(){var t=$("xp").value;if(!t.trim()){ed.msg="Primero pega las filas (incluye la fila de títulos).";render();return}xShow([{name:"Pegado",rows:csvRows(t)}])}
+function fXim(){var h="<h1>Subir desde Excel</h1>";
+if(ed.done)return h+"<div class='card' style='padding:14px'><p style='margin:0'>"+ed.done+"</p></div><div class='btns'><button class='btn alt' onclick='edXim()'>Subir otro archivo</button><button class='btn' onclick='xGo()'>Ver gastos</button></div>";
+if(!ed.items){h+="<div class='card' style='padding:6px 14px 16px'><p class='msg'>Sube <b>gastos</b> e <b>ingresos, transferencias y pagos de tarjeta</b> en bloque. Lo más fácil: descarga la plantilla (ya trae tus categorías, cuentas y tarjetas), llénala en Excel y súbela aquí.</p><button class='btn alt w' onclick='xTpl()'>⬇️ Descargar plantilla</button><label>Archivo de Excel (.xlsx) o CSV</label><input type='file' id='xf' accept='.xlsx,.csv,.tsv,.txt' onchange='xFile(this)'><label>…o pega aquí las filas copiadas desde Excel (con la fila de títulos)</label><textarea id='xp' placeholder='Selecciona las celdas en Excel (incluye los títulos), copia y pega aquí' style='min-height:90px;font-size:13px'></textarea><button class='btn alt w' onclick='xPaste()'>Revisar lo pegado</button></div>"+(ed.msg?"<p class='msg neg'>"+e(ed.msg)+"</p>":"")+"<p class='msg'><b>Gastos:</b> Fecha, Monto, Categoría, Medio de pago, Cuotas, Sin interés, Nota.<br><b>Movimientos:</b> Fecha, Tipo (Ingreso / Transferencia / Pago de tarjeta), Monto, Desde, Hacia, Nota.<br>Nada se guarda hasta que revises y confirmes.</p>";
+return h+"<div class='btns'><button class='btn alt' onclick='cancel()'>Cancelar</button></div>"}
+var it=ed.items,ok=it.filter(function(x){return!x.err&&!x.dup}),bad=it.filter(function(x){return x.err}),dup=it.filter(function(x){return!x.err&&x.dup}),nt=ok.filter(function(x){return x.k==="tx"}).length,nm=ok.length-nt;
+h+="<p class='msg'>Encontré <b>"+it.length+"</b> filas: <b class='pos'>"+ok.length+" listas</b> ("+nt+(nt===1?" gasto":" gastos")+", "+nm+(nm===1?" movimiento":" movimientos")+")"+(dup.length?", <b>"+dup.length+" repetidas</b> que ya están en la app (se omiten)":"")+(bad.length?" y <b class='neg'>"+bad.length+" con error</b> (no se importan)":"")+".</p>";
+var nw=ed.nw,cr=[];if(nw.cat.length)cr.push("Categorías: "+nw.cat.map(function(x){return"<b>"+e(x.name)+"</b>"}).join(", "));if(nw.acct.length)cr.push("Cuentas: "+nw.acct.map(function(x){return"<b>"+e(x.name)+"</b>"}).join(", "));if(nw.card.length)cr.push("Tarjetas: "+nw.card.map(function(x){return"<b>"+e(x.name)+"</b>"}).join(", "));
+if(cr.length)h+="<div class='card' style='padding:12px 14px;margin-top:10px'><b>Se crearán automáticamente</b><br><small>"+cr.join("<br>")+"</small>"+(nw.acct.length?"<br><small>Las cuentas nuevas arrancan con saldo inicial $0 (puedes editarlo en Cuentas).</small>":"")+(nw.card.length?"<br><small>Las tarjetas nuevas cuentan la deuda desde su primera compra importada; configura corte, tasa y día de pago en Ajustes.</small>":"")+"</div>";
+if(bad.length)h+="<h2>Con error ("+bad.length+")</h2><div class='card'>"+bad.slice(0,30).map(function(x){return"<div class='row2'><span class='av sm' style='--c:#e11d48'>✕</span><span class='grow'><b>"+e(x.src)+", fila "+x.n+"</b><small>"+e(x.err)+"</small></span></div>"}).join("")+"</div>"+(bad.length>30?"<p class='msg'>…y "+(bad.length-30)+" más.</p>":"");
+if(ok.length)h+="<h2>Listas para importar ("+ok.length+")</h2><div class='card'>"+ok.slice(0,40).map(function(x){return"<div class='row2'><span class='av sm' style='--c:"+(x.k==="tx"?"#4f46e5":"#10b981")+"'>"+(x.k==="tx"?"🧾":x.type==="ingreso"?"⬆️":x.type==="transfer"?"⇄":"💳")+"</span><span class='grow'><b>"+xLine(x)+"</b><small>"+fdt(x.date)+(x.note?" · "+e(x.note):"")+(x.warn.length?" · <i>"+e(x.warn.join(" · "))+"</i>":"")+"</small></span></div>"}).join("")+"</div>"+(ok.length>40?"<p class='msg'>…y "+(ok.length-40)+" filas más.</p>":"");
+if(dup.length)h+="<p class='msg'>Repetidas omitidas: "+dup.slice(0,8).map(function(x){return e(x.src)+" fila "+x.n}).join(", ")+(dup.length>8?"…":"")+".</p>";
+return h+"<div class='btns'><button class='btn alt' onclick='ed.items=null;render()'>Otro archivo</button>"+(ok.length?"<button class='btn' onclick='xImport()'>Importar "+ok.length+"</button>":"")+"</div>"}
+function xImport(){var it=ed.items.filter(function(x){return!x.err&&!x.dup}),map={},nw=ed.nw,uid=function(p){return p+Date.now()+"_"+(hbN++)},last="";
+nw.cat.forEach(function(x){var id=uid("c");S.cats.push({id:id,name:x.name.slice(0,24),emoji:"🏷️",color:PAL[S.cats.length%8]});map[x.id]=id});
+nw.acct.forEach(function(x){var id=uid("a");S.accts.push({id:id,name:x.name.slice(0,30),init:0});map[x.id]=id});
+nw.card.forEach(function(x){var id=uid("k");S.cards.push({id:id,name:x.name.slice(0,30),debt0:0,d0:x.d||today(),cut:0,rate:0,pday:0,padv:3});map[x.id]=id});
+var M=function(v){return map[v]||v},nt=0,nm=0;
+it.forEach(function(o){if(o.date>last)last=o.date;
+if(o.k==="tx"){var t={id:uid("t"),amt:o.amt,cat:M(o.cat),pay:o.pay,acct:o.pay==="cuenta"?M(o.acct):"",card:o.pay==="tarjeta"?M(o.card):"",date:o.date,note:o.note};if(o.cuotas){t.cuotas=o.cuotas;if(o.noint)t.noint=1}S.tx.push(t);nt++}
+else{S.mv.push({id:uid("m"),type:o.type,from:o.type==="ingreso"?"":M(o.from),to:M(o.to),amt:o.amt,date:o.date,note:o.note});nm++}});
+save();var c=nw.cat.length+nw.acct.length+nw.card.length;
+ed={k:"xim",last:last,done:"✅ Se importaron <b>"+nt+(nt===1?" gasto":" gastos")+"</b> y <b>"+nm+(nm===1?" movimiento":" movimientos")+"</b>."+(c?" Se crearon "+c+(c===1?" elemento nuevo":" elementos nuevos")+" (categorías, cuentas o tarjetas).":"")};render()}
+function xGo(){var l=ed&&ed.last;ed=null;tab="g";if(l){Y=+l.slice(0,4);Mo=+l.slice(5,7)-1}go()}
+/* --- plantilla --- */
+function xTplSheet(head,w,dv,colSty){var x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>'+w.map(function(n,i){return'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+n+'"'+(colSty&&colSty[i]?' style="'+colSty[i]+'"':"")+' customWidth="1"/>'}).join("")+'</cols><sheetData><row r="1">'+head.map(function(t,i){return'<c r="'+cl(i)+'1" s="1" t="inlineStr"><is><t>'+xe(t)+"</t></is></c>"}).join("")+"</row></sheetData>";
+if(dv&&dv.length)x+='<dataValidations count="'+dv.length+'">'+dv.map(function(v){return'<dataValidation type="'+v.t+'"'+(v.op?' operator="'+v.op+'"':"")+' allowBlank="1" showInputMessage="1" showErrorMessage="1"'+(v.soft?' errorStyle="information"':"")+' errorTitle="'+xe(v.et||"Valor no válido")+'" error="'+xe(v.em||"")+'" promptTitle="'+xe(v.pt||"")+'" prompt="'+xe(v.pm||"")+'" sqref="'+v.r+'"><formula1>'+xe(v.f1)+"</formula1>"+(v.f2?"<formula2>"+xe(v.f2)+"</formula2>":"")+"</dataValidation>"}).join("")+"</dataValidations>";
+return x+"</worksheet>"}
+function xTpl(){var R="http://schemas.openxmlformats.org/officeDocument/2006/relationships",H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+ac=["Efectivo"].concat(S.accts.filter(function(a){return a.id!=="efectivo"}).map(function(a){return a.name})),kd=S.cards.map(function(c){return"Tarjeta "+c.name}),
+L={cat:S.cats.map(function(c){return c.name}),pay:ac.concat(kd),acct:ac,dest:ac.concat(kd)},
+lr=function(col,arr){return"Listas!$"+col+"$2:$"+col+"$"+Math.max(2,arr.length+1)},N=1000,
+listas=[["Categorías","Medios de pago","Cuentas","Cuentas y tarjetas"]],mx=Math.max(L.cat.length,L.pay.length,L.dest.length);
+for(var i=0;i<mx;i++)listas.push([L.cat[i]||"",L.pay[i]||"",L.acct[i]||"",L.dest[i]||""]);
+var ins=[["INSTRUCCIONES"],["1. Llena la hoja Gastos y/o la hoja Movimientos (una fila por registro). No cambies los títulos de la fila 1."],["2. Fecha: día/mes/año. Monto: solo el número, sin decimales (ej. 25000)."],["3. Categoría y Medio de pago: elige de la lista. Si escribes uno que no existe, la app lo crea al importar (te lo muestra antes)."],["4. Medio de pago: Efectivo, el nombre de una cuenta, o Tarjeta + nombre (ej. Tarjeta Visa). Vacío = Efectivo."],["5. Cuotas y Sin interés: solo para compras con tarjeta. Vacío = 1 cuota con el interés de la tarjeta."],["6. Movimientos - Tipo: Ingreso (llena Hacia), Transferencia (llena Desde y Hacia) o Pago de tarjeta (Desde = cuenta, Hacia = tarjeta)."],["7. En la app: Ajustes > Subir desde Excel > elige este archivo. Verás una vista previa y nada se guarda hasta que confirmes."],["8. Si subes el mismo archivo dos veces, las filas que ya están en la app se omiten."],["La hoja Listas se genera con tus datos actuales; no hace falta editarla."]];
+var sh=[["Instrucciones",sheetXml(ins.map(function(r,i){return[cS(r[0],i?0:4)]}),[110])],
+["Gastos",xTplSheet(["Fecha","Monto","Categoría","Medio de pago","Cuotas","Sin interés","Nota"],[13,14,20,24,9,12,34],[
+{t:"list",r:"C2:C"+N,f1:lr("A",L.cat),soft:1,et:"Categoría nueva",em:"No está en tu lista: se creará como categoría nueva al importar.",pt:"Categoría",pm:"Elige de la lista o escribe una nueva"},
+{t:"list",r:"D2:D"+N,f1:lr("B",L.pay),soft:1,et:"Medio nuevo",em:"No está en tu lista: se creará como cuenta nueva (o tarjeta si empieza por Tarjeta).",pt:"Medio de pago",pm:"Efectivo, una cuenta o Tarjeta + nombre"},
+{t:"list",r:"F2:F"+N,f1:'"Sí,No"',et:"Sin interés",em:"Escribe Sí o No"},
+{t:"whole",op:"between",r:"E2:E"+N,f1:"1",f2:"60",et:"Cuotas",em:"Número de 1 a 60"},
+{t:"decimal",op:"greaterThan",r:"B2:B"+N,f1:"0",et:"Monto",em:"Escribe un número mayor que 0"},
+{t:"date",op:"between",r:"A2:A"+N,f1:"36526",f2:"73051",et:"Fecha",em:"Escribe una fecha válida (día/mes/año)",soft:1}],[2,3])],
+["Movimientos",xTplSheet(["Fecha","Tipo","Monto","Desde","Hacia","Nota"],[13,18,14,22,24,34],[
+{t:"list",r:"B2:B"+N,f1:'"Ingreso,Transferencia,Pago de tarjeta"',et:"Tipo",em:"Elige Ingreso, Transferencia o Pago de tarjeta",pt:"Tipo",pm:"Ingreso, Transferencia o Pago de tarjeta"},
+{t:"list",r:"D2:D"+N,f1:lr("C",L.acct),soft:1,et:"Cuenta nueva",em:"No está en tu lista: se creará como cuenta nueva al importar.",pt:"Desde",pm:"Cuenta de donde sale el dinero (no aplica a Ingreso)"},
+{t:"list",r:"E2:E"+N,f1:lr("D",L.dest),soft:1,et:"Destino nuevo",em:"No está en tu lista: se creará al importar.",pt:"Hacia",pm:"Cuenta que recibe, o la tarjeta que pagas"},
+{t:"decimal",op:"greaterThan",r:"C2:C"+N,f1:"0",et:"Monto",em:"Escribe un número mayor que 0"},
+{t:"date",op:"between",r:"A2:A"+N,f1:"36526",f2:"73051",et:"Fecha",em:"Escribe una fecha válida (día/mes/año)",soft:1}],[2,0,3])],
+["Listas",sheetXml(listas.map(function(r,i){return r.map(function(v){return v===""?null:cS(v,i?0:1)})}),[24,28,24,28])]];
+var files=[["[Content_Types].xml",H+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sh.map(function(s,i){return'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'}).join("")+"</Types>"],
+["_rels/.rels",H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+R+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+["xl/workbook.xml",H+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="'+R+'"><bookViews><workbookView activeTab="1"/></bookViews><sheets>'+sh.map(function(s,i){return'<sheet name="'+xe(s[0])+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>'}).join("")+"</sheets></workbook>"],
+["xl/_rels/workbook.xml.rels",H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sh.map(function(s,i){return'<Relationship Id="rId'+(i+1)+'" Type="'+R+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>'}).join("")+'<Relationship Id="rId'+(sh.length+1)+'" Type="'+R+'/styles" Target="styles.xml"/></Relationships>'],
+["xl/styles.xml",H+STY]];
+sh.forEach(function(s,i){files.push(["xl/worksheets/sheet"+(i+1)+".xml",s[1]])});
+xDown(zipStore(files),"plantilla-subida-gastos.xlsx")}
+/* entradas: pantalla propia, botón en Gastos y sección en Ajustes */
+var o_form6=form;form=function(){return ed.k==="xim"?fXim():o_form6()};
+var o_vg=vg;vg=function(){return o_vg()+"<button class='btn alt w' onclick='edXim()'>📥 Subir gastos o ingresos desde Excel</button>"};
+var o_va3=va;va=function(){var h=o_va3(),s="<h2>Subida masiva desde Excel</h2><div class='card' style='padding:12px 14px'><p class='msg' style='margin:0 0 8px'>Carga muchos gastos, ingresos, transferencias o pagos de tarjeta de una vez. Descarga la plantilla con tus categorías y cuentas, llénala y súbela.</p><div class='btns' style='margin-top:0'><button class='btn alt' onclick='xTpl()'>⬇️ Plantilla</button><button class='btn' onclick='edXim()'>📥 Subir archivo</button></div></div>",k="<h2>Respaldo en Excel</h2>";return h.indexOf(k)>-1?h.replace(k,function(){return s+k}):h+s};
+
 /* ---------- Sincronización entre dispositivos (Supabase) ----------
    - Los datos siguen guardándose primero en el equipo (funciona sin internet).
    - Cada cambio se registra con su hora; al sincronizar se unen registro por registro:
