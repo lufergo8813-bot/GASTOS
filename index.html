@@ -129,7 +129,7 @@ var D={budget:0,hitos:[],loans:[],lp:[],cl:{},goals:[],gc:[],gl:{},accts:[{id:"e
 var S=load(),tab="g",ed=null,now=new Date(),Y=now.getFullYear(),Mo=now.getMonth();
 var $=function(i){return document.getElementById(i)};
 function load(){try{var r=localStorage.getItem("gastos-v1");if(r){var o=JSON.parse(r);if(o&&Array.isArray(o.tx)&&Array.isArray(o.cats))return norm(o)}}catch(x){}return JSON.parse(JSON.stringify(D))}
-function norm(o){var s={budget:o.budget||0,cards:o.cards||[],tx:o.tx||[],cats:o.cats||[],accts:o.accts||[],mv:o.mv||[],inv:o.inv||[],rec:o.rec||[],rl:o.rl||{},goals:o.goals||[],gc:o.gc||[],gl:o.gl||{},hitos:o.hitos||[],loans:o.loans||[],lp:o.lp||[],cl:o.cl||{}};if(!s.accts.some(function(a){return a.id==="efectivo"}))s.accts.unshift({id:"efectivo",name:"Efectivo",init:0});return s}
+function norm(o){var s={budget:o.budget||0,cards:o.cards||[],tx:o.tx||[],cats:o.cats||[],accts:o.accts||[],mv:o.mv||[],inv:o.inv||[],rec:o.rec||[],rl:o.rl||{},goals:o.goals||[],gc:o.gc||[],gl:o.gl||{},hitos:o.hitos||[],loans:o.loans||[],lp:o.lp||[],cl:o.cl||{},ecf:o.ecf&&typeof o.ecf==="object"&&!Array.isArray(o.ecf)?o.ecf:{}};if(!s.accts.some(function(a){return a.id==="efectivo"}))s.accts.unshift({id:"efectivo",name:"Efectivo",init:0});return s}
 function save(){try{localStorage.setItem("gastos-v1",JSON.stringify(S))}catch(x){}}
 function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 var NF=new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0});
@@ -643,8 +643,20 @@ function lpMatch(l){return!lpf||pk(l.person)===pk(lpf)}
 function lpFilter(v){lpf=v;render()}
 function lpSet(d){lpd=d;lpf="";render()}
 function lpTotals(L){var pr=0,pd=0,ow=0;L.forEach(function(l){var c=lcalc(l);pr+=l.amt;pd+=c.pd;ow+=c.sal});return{pr:pr,pd:pd,owed:ow}}
-function lcond(l){var a=[];if(+l.ir>0)a.push(String(l.ir).replace(".",",")+" % "+(l.irt==="a"?"anual (E.A.)":"mensual"));if(+l.fee>0)a.push("administración "+(l.ft==="p"?String(l.fee).replace(".",",")+" % mensual":M$(l.fee)+" por mes"));
-a.push(l.pm==="i"&&l.plan?l.plan.n+" cuotas "+(l.plan.u==="d"?"cada "+l.plan.nd+" días":UNIT[l.plan.u]):l.pm==="c"?lsched(l).length+" cuotas pactadas":"pago libre"+(l.due?" hasta el "+fdt(l.due):""));return a.join(" · ")}
+function lcondParts(l){var a=[];if(+l.ir>0)a.push(String(l.ir).replace(".",",")+" % "+(l.irt==="a"?"anual (E.A.)":"mensual"));if(+l.fee>0)a.push("administración "+(l.ft==="p"?String(l.fee).replace(".",",")+" % mensual":M$(l.fee)+" por mes"));
+return{i:a,p:l.pm==="i"&&l.plan?l.plan.n+" cuotas "+(l.plan.u==="d"?"cada "+l.plan.nd+" días":UNIT[l.plan.u]):l.pm==="c"?lsched(l).length+" cuotas pactadas":"pago libre"+(l.due?" hasta el "+fdt(l.due):"")}}
+function lcond(l){var q=lcondParts(l);return q.i.concat([q.p]).join(" · ")}
+/* condiciones según los campos elegidos para el mensaje (interés/adm. y plazo) */
+function lcondEc(l){var q=lcondParts(l),a=[];if(ecOn("int"))a=a.concat(q.i);if(ecOn("plazo"))a.push(q.p);return a.join(" · ")}
+/* --- campos del mensaje del estado de cuenta (una sola configuración para todas las personas y cruces) --- */
+var ECF=[["fecha","Fecha del préstamo"],["cap","Capital inicial"],["usd","Detalle en dólares (US$ × TRM)"],["int","Interés y administración"],["plazo","Plazo y forma de pago"],["abon","Total abonado o pagado"],["desg","Desglose del saldo (capital + intereses)"],["est","Estado (vencimiento, próxima cuota)"],["obs","Observaciones del préstamo"],["pays","Lista de abonos"],["pobs","Observaciones de los abonos"],["pagados","Préstamos ya pagados (resumen)"]];
+var ecOpen=false;
+function ecOn(k){return!(S.ecf&&S.ecf[k]===0)}
+function ecSet(k,v){if(!S.ecf||typeof S.ecf!=="object")S.ecf={};S.ecf[k]=v?1:0;ecOpen=true;save();render()}
+function ecAll(v){if(!S.ecf||typeof S.ecf!=="object")S.ecf={};ECF.forEach(function(f){S.ecf[f[0]]=v?1:0});ecOpen=true;save();render()}
+function ecPanel(where){var n=ECF.filter(function(f){return ecOn(f[0])}).length;return"<details class='card' style='padding:10px 14px;margin-top:10px'"+(ecOpen||where==="a"?" open":"")+" ontoggle='ecOpen=this.open'><summary style='cursor:pointer;font-weight:700'>⚙️ Campos del mensaje ("+n+" de "+ECF.length+")</summary><p class='msg' style='margin:6px 0'>Aplica a todos los estados de cuenta y cruces que envíes por WhatsApp. El nombre, la fecha de corte, el saldo de hoy y los totales siempre van. El Excel siempre lleva el detalle completo.</p>"+
+ECF.map(function(f){return"<label style='display:flex;align-items:center;gap:10px;margin:8px 0;font-weight:500'><input type='checkbox' style='width:20px;height:20px;margin:0' "+(ecOn(f[0])?"checked ":"")+"onchange=\"ecSet('"+f[0]+"',this.checked)\">"+f[1]+"</label>"}).join("")+
+"<div class='btns'><button class='btn alt' onclick='ecAll(1)'>Marcar todos</button><button class='btn alt' onclick='ecAll(0)'>Solo saldos</button></div></details>"}
 function lcard(l,sub){var c=lcalc(l),deb=l.dir==="d",pct=l.amt?Math.min(100,Math.round(c.pc*100/l.amt)):0,dl=l.due?dbt(l.due,today()):0,nx=lpNext(l),sc=lsched(l);
 var h=(sub?'<div class="lsub">':'<div class="card ic" style="margin-top:12px">')+'<div class="sr"><span class="av'+(sub?' sm':'')+'" style="--c:'+(deb?"#f59e0b":"#0ea5e9")+'">'+(sub?"#"+sub:deb?"💸":"🤝")+'</span><span class="grow"><b>'+(sub?(deb?"Deuda ":"Préstamo ")+sub+" · "+M$(l.amt):e(l.person))+'</b><small>'+(deb?"Recibido el ":"Prestado el ")+fdt(l.date)+(l.acct?" · "+(deb?"a ":"desde ")+e(acct(l.acct)):"")+'</small></span><button class="ib" onclick="edLoan(\''+l.id+'\')" aria-label="Editar">✎</button></div><small>'+lcond(l)+"</small>";
 h+='<div class="kp"><div><b>'+M$(Math.max(0,c.cap))+'</b><small>capital</small></div><div><b>'+M$(c.int+c.fee)+'</b><small>interés y admin.</small></div><div><b>'+M$(c.sal)+'</b><small>total hoy</small></div></div><div class="bar" style="--c:'+(c.late?"#e11d48":"#10b981")+'"><i style="width:'+pct+'%"></i></div><small>Capital inicial '+lAmtTxt(l)+" · has pagado en total "+M$(c.pd)+"</small><br>";
@@ -678,11 +690,14 @@ function lstx(l,c){var dl=l.due?dbt(l.due,today()):0,nx=lpNext(l),v=lvenc(l,c);i
 if(c.late)return l.due&&l.due<today()?"Vencido hace "+dl+(dl===1?" día":" días")+" (fecha límite "+fdt(l.due)+")":"Cuotas vencidas por "+M$(v);
 return nx?"Al día. Próxima cuota: "+fdt(nx.d)+" · "+M$(nx.a):l.due?(dl===0?"Vence hoy":"Al día. Fecha límite: "+fdt(l.due)+" (faltan "+(-dl)+(dl===-1?" día)":" días)")):"Pendiente, sin fecha pactada"}
 function lstTxt(D){var w=D.deb,t=["*Estado de cuenta*","*"+D.p+"*","Fecha de corte: "+fdt(today()),""],tot=0;
-D.act.forEach(function(l){var c=lcalc(l),ia=c.int+c.fee;tot+=c.sal;
-t.push("*"+(w?"Deuda ":"Préstamo ")+D.num[l.id]+"* · "+fdt(l.date),"Capital inicial: "+lAmtTxt(l)+(obsT(l.note)?"\nObservación: "+obsT(l.note):""),"Condiciones: "+lcond(l),(w?"Pagado":"Abonado")+": "+M$(c.pd),"Saldo hoy: *"+M$(c.sal)+"*"+(ia>=1?" (capital "+M$(Math.max(0,c.cap))+" + intereses y adm. "+M$(ia)+")":""),"Estado: "+lstx(l,c),"")});
+D.act.forEach(function(l){var c=lcalc(l),ia=c.int+c.fee,cd=lcondEc(l);tot+=c.sal;
+t.push("*"+(w?"Deuda ":"Préstamo ")+D.num[l.id]+"*"+(ecOn("fecha")?" · "+fdt(l.date):""));
+if(ecOn("cap"))t.push("Capital inicial: "+(ecOn("usd")?lAmtTxt(l):M$(l.amt)));if(ecOn("obs")&&obsT(l.note))t.push("Observación: "+obsT(l.note));
+if(cd)t.push("Condiciones: "+cd);if(ecOn("abon"))t.push((w?"Pagado":"Abonado")+": "+M$(c.pd));
+t.push("Saldo hoy: *"+M$(c.sal)+"*"+(ecOn("desg")&&ia>=1?" (capital "+M$(Math.max(0,c.cap))+" + intereses y adm. "+M$(ia)+")":""));if(ecOn("est"))t.push("Estado: "+lstx(l,c));t.push("")});
 var P=D.P.filter(function(x){return D.act.some(function(l){return l.id===x.loan})});
-if(P.length){t.push("*"+(w?"Pagos realizados":"Abonos recibidos")+"*");P.slice(-20).forEach(function(x){var ob=crIsC(x)?CRN:obsT(x.note);t.push("• "+fdt(x.date)+": "+pAmtTxt(x)+(D.act.length>1?" ("+(w?"deuda ":"préstamo ")+D.num[x.loan]+")":"")+(ob?" — "+ob:""))});if(P.length>20)t.push("(se muestran los 20 más recientes de "+P.length+")");t.push("")}
-if(D.pg.length){var s=0;D.pg.forEach(function(l){s+=l.amt});t.push((w?"Deudas ya pagadas: ":"Préstamos ya pagados: ")+D.pg.length+" (capital "+M$(s)+")","")}
+if(ecOn("pays")&&P.length){t.push("*"+(w?"Pagos realizados":"Abonos recibidos")+"*");P.slice(-20).forEach(function(x){var ob=crIsC(x)?CRN:ecOn("pobs")?obsT(x.note):"";t.push("• "+fdt(x.date)+": "+(ecOn("usd")?pAmtTxt(x):M$(x.amt))+(D.act.length>1?" ("+(w?"deuda ":"préstamo ")+D.num[x.loan]+")":"")+(ob?" — "+ob:""))});if(P.length>20)t.push("(se muestran los 20 más recientes de "+P.length+")");t.push("")}
+if(ecOn("pagados")&&D.pg.length){var s=0;D.pg.forEach(function(l){s+=l.amt});t.push((w?"Deudas ya pagadas: ":"Préstamos ya pagados: ")+D.pg.length+" (capital "+M$(s)+")","")}
 t.push("*TOTAL PENDIENTE HOY: "+M$(tot)+"*");if(D.act.some(function(l){return+l.ir>0||+l.fee>0}))t.push("Incluye intereses y administración causados hasta hoy.");return t.join("\n")}
 function lstSheets(D){var hd=function(a){return a.map(function(h){return cS(h,1)})},np=Math.max(D.P.length,1)+1,ar=function(c){return"Abonos!$"+c+"$2:$"+c+"$"+np};
 var r=[[cS("Estado de cuenta",4)],[cS("Persona",4),cS(D.p)],[cS("Fecha de corte",4),cN(dser(today()),2)],[],hd(["N°","Fecha","Capital inicial","Condiciones pactadas","Fecha límite o última cuota",D.deb?"Pagado":"Abonado","Capital pendiente (hoy)","Intereses y adm. pendientes (hoy)","Total hoy","Estado","Observaciones","Detalle en dólares"])],f0=6,cr=[hd(["N°","Fecha pactada","Valor de la cuota","Estado"])],T={a:0,b:0,k:0,i:0,s:0};
@@ -947,16 +962,17 @@ function crData(){var k=ed.key,a=crSide("p",k),b=crSide("d",k),all=a.A.concat(b.
 return{k:k,p:all[0].person.trim(),a:a,b:b,net:a.tot-b.tot}}
 function crIsC(x){return String(x.note||"").indexOf(CRN)===0}
 function crTxt(D){var t=["*"+CRN+"*","*"+D.p+"*","Fecha de corte: "+fdt(today()),""],side=function(s,w){
-s.act.forEach(function(l){var c=lcalc(l);t.push("• "+(w?"Deuda ":"Préstamo ")+s.num[l.id]+" ("+fdt(l.date)+"): *"+M$(c.sal)+"*","   "+lstx(l,c));if(l.cur==="USD"&&+l.usd>0)t.push("   Capital inicial: "+lAmtTxt(l));if(obsT(l.note))t.push("   Observación: "+obsT(l.note))})};
+s.act.forEach(function(l){var c=lcalc(l),ia=c.int+c.fee,cd=lcondEc(l);t.push("• "+(w?"Deuda ":"Préstamo ")+s.num[l.id]+(ecOn("fecha")?" ("+fdt(l.date)+")":"")+": *"+M$(c.sal)+"*"+(ecOn("desg")&&ia>=1?" (capital "+M$(Math.max(0,c.cap))+" + intereses y adm. "+M$(ia)+")":""));
+if(ecOn("cap"))t.push("   Capital inicial: "+(ecOn("usd")?lAmtTxt(l):M$(l.amt)));if(cd)t.push("   Condiciones: "+cd);if(ecOn("abon"))t.push("   "+(w?"Pagado":"Abonado")+": "+M$(c.pd));
+if(ecOn("est"))t.push("   "+lstx(l,c));if(ecOn("obs")&&obsT(l.note))t.push("   Observación: "+obsT(l.note))})};
 t.push("*Lo que me debes*");if(D.a.act.length){side(D.a,false);t.push("Subtotal: *"+M$(D.a.tot)+"*")}else t.push("No tienes saldos pendientes conmigo.");t.push("");
 t.push("*Lo que te debo*");if(D.b.act.length){side(D.b,true);t.push("Subtotal: *"+M$(D.b.tot)+"*")}else t.push("No te debo saldos pendientes.");t.push("");
 var P=D.a.P.map(function(x){return{x:x,w:0}}).concat(D.b.P.map(function(x){return{x:x,w:1}})).sort(function(u,v){return u.x.date<v.x.date?-1:u.x.date>v.x.date?1:0});
-if(P.length){t.push("*Últimos abonos*");P.slice(-10).forEach(function(o){var x=o.x,s=o.w?D.b:D.a,c=crIsC(x),lab=c?CRN:(o.w?"Yo te pagué":"Tú me abonaste");
-t.push("• "+fdt(x.date)+" · "+lab+" "+pAmtTxt(x)+" ("+(o.w?"deuda ":"préstamo ")+s.num[x.loan]+")"+(!c&&obsT(x.note)?" — "+obsT(x.note):""))});if(P.length>10)t.push("(se muestran los 10 más recientes de "+P.length+")");t.push("")}
+if(ecOn("pays")&&P.length){t.push("*Últimos abonos*");P.slice(-10).forEach(function(o){var x=o.x,s=o.w?D.b:D.a,c=crIsC(x),lab=c?CRN:(o.w?"Yo te pagué":"Tú me abonaste");
+t.push("• "+fdt(x.date)+" · "+lab+" "+(ecOn("usd")?pAmtTxt(x):M$(x.amt))+" ("+(o.w?"deuda ":"préstamo ")+s.num[x.loan]+")"+(!c&&ecOn("pobs")&&obsT(x.note)?" — "+obsT(x.note):""))});if(P.length>10)t.push("(se muestran los 10 más recientes de "+P.length+")");t.push("")}
 t.push("*Resultado del cruce*",M$(D.a.tot)+" − "+M$(D.b.tot));
 var n=Math.round(D.net);t.push(n>=1?"*Saldo a mi favor: me debes "+M$(n)+"*":n<=-1?"*Saldo a tu favor: te debo "+M$(-n)+"*":"*Quedamos a paz y salvo*");
 if(D.a.act.concat(D.b.act).some(function(l){return+l.ir>0||+l.fee>0}))t.push("Incluye intereses y administración causados hasta hoy.");return t.join("\n")}
-/* compensación: el lado menor se paga completo y el mismo valor se abona en el otro lado, del préstamo más antiguo al más nuevo */
 function crPlan(D){var ok=function(s){return s.act.filter(function(l){return l.date<=today()}).map(function(l){return{l:l,ow:Math.round(lowedAt(l,today(),""))}}).filter(function(x){return x.ow>=1})},
 A=ok(D.a),B=ok(D.b),ta=0,tb=0;A.forEach(function(x){ta+=x.ow});B.forEach(function(x){tb+=x.ow});if(!ta||!tb)return null;
 var small=ta<=tb?A:B,big=ta<=tb?B:A,C=Math.min(ta,tb),rem=C,out=[];small.forEach(function(x){out.push({l:x.l,a:x.ow})});
@@ -996,6 +1012,11 @@ var o_form7=form;form=function(){return ed.k==="cru"?fCru():o_form7()};
 var o_fLst=fLst;fLst=function(){var h=o_fLst();if(!ed||ed.k!=="lst")return h;var l=S.loans.find(function(x){return x.id===ed.id});if(!l||!crHas(pk(l.person)))return h;
 var b="<button class='btn alt w' style='margin-top:12px' onclick=\"edCruL('"+l.id+"')\">🔀 Cruce de cuentas: lo que "+(l.dir==="d"?"le debes":"te debe")+" vs. lo que "+(l.dir==="d"?"te debe":"le debes")+"</button>",k="<button class='btn w' style='margin-top:12px' onclick='lstWa()'>";
 return h.indexOf(k)>-1?h.replace(k,function(){return b+k}):h+b};
+
+/* panel de campos en el estado de cuenta, el cruce y Ajustes */
+var o_fLst2=fLst;fLst=function(){var h=o_fLst2();return ed&&ed.k==="lst"?h.replace("</pre></div>",function(){return"</pre></div>"+ecPanel("l")}):h};
+var o_fCru=fCru;fCru=function(){var h=o_fCru();return ed&&ed.k==="cru"?h.replace("</pre></div>",function(){return"</pre></div>"+ecPanel("c")}):h};
+var o_va4=va;va=function(){var h=o_va4(),s="<h2>Estado de cuenta por WhatsApp</h2>"+ecPanel("a").replace("margin-top:10px","margin-top:0"),k="<h2>Respaldo en Excel</h2>";return h.indexOf(k)>-1?h.replace(k,function(){return s+k}):h+s};
 
 /* ---------- Subida masiva de gastos y movimientos desde Excel ----------
    Plantilla: hoja Gastos, hoja Movimientos (ingresos, transferencias, pagos de tarjeta) y hoja Listas
